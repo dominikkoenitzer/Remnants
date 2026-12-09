@@ -234,4 +234,29 @@ suite('StatusbarEntryItem', () => {
 			isVisible: false,
 		});
 	}));
+
+	test('sets ARIA state attributes only while the entry carries them', () => {
+		const { item, entry } = createItem();
+		const read = () => ['aria-pressed', 'aria-expanded', 'aria-controls'].map(name => item.labelContainer.getAttribute(name));
+		const states = [read()];
+		item.update({ ...entry, ariaPressed: true });
+		states.push(read());
+		item.update({ ...entry, ariaPressed: false });
+		states.push(read());
+		item.update({ ...entry, ariaExpanded: true, ariaControls: 'sample.panel' });
+		states.push(read());
+		item.update({ ...entry, ariaExpanded: false, ariaControls: 'sample.panel' });
+		states.push(read());
+		item.update(entry);
+		states.push(read());
+
+		assert.deepStrictEqual(states, [
+			[null, null, null],
+			['true', null, null],
+			['false', null, null],
+			[null, 'true', 'sample.panel'],
+			[null, 'false', 'sample.panel'],
+			[null, null, null],
+		]);
+	});
 });
