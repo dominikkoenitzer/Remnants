@@ -14,6 +14,7 @@ import { ViewContainerLocation } from '../../../common/views.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, StatusbarAlignment } from '../../../services/statusbar/browser/statusbar.js';
+import { dockPanelSwitchAccessibility, dockViewSwitchAccessibility } from '../common/remnantsDock.js';
 
 // Remnants dock: the activity bar is hidden by default, so the status bar carries
 // the view switches instead. Left: the side bar views. Right: terminal and settings.
@@ -114,7 +115,7 @@ class RemnantsDockContribution extends Disposable implements IWorkbenchContribut
 		return {
 			name: view.label,
 			text: `$(${view.icon})`,
-			ariaLabel: view.label,
+			...dockViewSwitchAccessibility(view.label, active),
 			tooltip: view.label,
 			color: active ? themeColorFromId(DOCK_ACTIVE_FOREGROUND) : undefined,
 			backgroundColor: active ? themeColorFromId(DOCK_ACTIVE_BACKGROUND) : undefined,
@@ -127,7 +128,7 @@ class RemnantsDockContribution extends Disposable implements IWorkbenchContribut
 		return {
 			name: label,
 			text: '$(terminal)',
-			ariaLabel: label,
+			...dockPanelSwitchAccessibility(label, active, Parts.PANEL_PART),
 			tooltip: label,
 			color: active ? themeColorFromId(DOCK_ACTIVE_FOREGROUND) : undefined,
 			backgroundColor: active ? themeColorFromId(DOCK_ACTIVE_BACKGROUND) : undefined,

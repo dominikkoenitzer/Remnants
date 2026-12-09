@@ -164,6 +164,21 @@ export interface IStatusbarEntry {
 	readonly role?: string;
 
 	/**
+	 * An optional `aria-pressed` state for an entry that toggles something on and off.
+	 */
+	readonly ariaPressed?: boolean;
+
+	/**
+	 * An optional `aria-expanded` state for an entry that shows or hides another element.
+	 */
+	readonly ariaExpanded?: boolean;
+
+	/**
+	 * An optional `aria-controls` value: the id of the element the entry shows or hides.
+	 */
+	readonly ariaControls?: string;
+
+	/**
 	 * An optional tooltip text to show when you hover over the entry.
 	 *
 	 * Use `ITooltipWithCommands` to show a tooltip with commands in hover footer area.

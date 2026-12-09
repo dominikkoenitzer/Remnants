@@ -118,6 +118,11 @@ export class StatusbarEntryItem extends Disposable {
 			this.labelContainer.setAttribute('role', entry.role || 'button');
 		}
 
+		// Update: ARIA state
+		this.updateAriaAttribute('aria-pressed', entry.ariaPressed);
+		this.updateAriaAttribute('aria-expanded', entry.ariaExpanded);
+		this.updateAriaAttribute('aria-controls', entry.ariaControls);
+
 		// Update: Hover
 		if (!this.entry || !this.isEqualTooltip(this.entry, entry)) {
 			let hoverOptions: IManagedHoverOptions | undefined;
@@ -230,6 +235,14 @@ export class StatusbarEntryItem extends Disposable {
 
 		// Remember for next round
 		this.entry = entry;
+	}
+
+	private updateAriaAttribute(name: string, value: boolean | string | undefined): void {
+		if (value === undefined) {
+			this.labelContainer.removeAttribute(name);
+		} else {
+			this.labelContainer.setAttribute(name, String(value));
+		}
 	}
 
 	private isEqualTooltip({ tooltip }: IStatusbarEntry, { tooltip: otherTooltip }: IStatusbarEntry) {
