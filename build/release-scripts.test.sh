@@ -464,6 +464,12 @@ status=0
 PATH="$work/halftar:$PATH" bash "$odd/repo/build/linux/package-tarball.sh" x64 1.0.0 "$odd/half" > /dev/null 2>&1 || status=$?
 check "a tarball stopped halfway leaves no archive behind" "$status $(ls -A "$odd/half" | tr '\n' ' ')" "2 "
 
+# A run that fails before the archive is written, with a partial variable already in the environment.
+touch "$odd/not-a-folder" "$odd/keep"
+status=0
+partial="$odd/keep" bash "$odd/repo/build/linux/package-tarball.sh" x64 1.0.0 "$odd/not-a-folder/out" > /dev/null 2>&1 || status=$?
+check "a failed tarball run leaves the file an inherited partial variable names" "$status $(ls "$odd/keep")" "1 $odd/keep"
+
 export HOME=$real_home
 
 exit "$failed"

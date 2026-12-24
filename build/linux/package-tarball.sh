@@ -48,6 +48,8 @@ exec_path="/opt/$app/$app"
 launch="$exec_path --ozone-platform-hint=auto"
 
 stagedir=$(mktemp -d)
+# Cleared so the trap never removes a path that came in from the environment.
+partial=""
 trap 'rm -rf "$stagedir" ${partial:+"$partial"}' EXIT
 dist="Remnants-linux-$arch"
 stage="$stagedir/$dist"
