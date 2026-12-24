@@ -396,4 +396,34 @@ done
 check "the scan finds the files outside site/ that the site tests read" "$(if [ -n "$reads" ]; then echo some; else echo none; fi)" some
 check "every file outside site/ that the site tests read starts the site job" "$missing" ""
 
+# package-tarball.sh, install.sh and uninstall.sh, from a stand-in build in a folder with odd characters.
+odd="$work/odd 'q' \"d\" é"
+mkdir -p "$odd/repo/build/linux" "$odd/repo/resources" "$odd/VSCode-linux-x64/bin"
+cp "$build/linux/package-tarball.sh" "$odd/repo/build/linux/"
+cp "$root/product.json" "$odd/repo/"
+cp -r "$root/resources/linux" "$root/resources/completions" "$odd/repo/resources/"
+cp /bin/true "$odd/VSCode-linux-x64/remnants"
+printf '#!/bin/sh\necho cli\n' > "$odd/VSCode-linux-x64/bin/remnants"
+chmod +x "$odd/VSCode-linux-x64/bin/remnants"
+bash "$odd/repo/build/linux/package-tarball.sh" x64 1.0.0 "$odd/out" > /dev/null
+mkdir "$odd/x"
+tar -xzf "$odd/out/Remnants-linux-x64-1.0.0.tar.gz" -C "$odd/x"
+tarball_dir="$odd/x/Remnants-linux-x64"
+
+# A user install into the fresh home $1; extra arguments go to install.sh.
+user_install() {
+	export HOME=$1
+	shift
+	status=0
+	bash "$tarball_dir/install.sh" --user "$@" > "$work/out" 2> "$work/err" || status=$?
+}
+real_home=$HOME
+
+user_install "$work/home \"a\" b é"
+check "a desktop entry under a home with spaces and quotes runs the installed app" \
+	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
+	"0 Exec=\"$work/home \\\\\"a\\\\\" b é/.local/lib/remnants/remnants\" --ozone-platform-hint=auto %F"
+
+export HOME=$real_home
+
 exit "$failed"

@@ -90,10 +90,20 @@ tar -cf - -C "$here" --exclude=./install.sh --exclude=./uninstall.sh --exclude=.
 	tar -xf - -C "$prefix"
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
 
+# Exec splits on spaces, so the path is quoted and escaped as the desktop entry spec asks.
+exec_path=$prefix/$APP
+exec_path=${exec_path//\\/'\\\\'}
+exec_path=${exec_path//\"/'\\"'}
+exec_path=${exec_path//\`/'\\`'}
+exec_path=${exec_path//\$/'\\$'}
+exec_path=\"${exec_path//%/%%}\"
 # The shipped .desktop files point at the default prefix; retarget them if this
 # install went elsewhere.
 retarget() {
-	sed "s|/opt/$APP/$APP|$prefix/$APP|g" "$1"
+	local line
+	while IFS= read -r line || [ -n "$line" ]; do
+		printf '%s\n' "${line//"/opt/$APP/$APP"/"$exec_path"}"
+	done <"$1"
 }
 
 install -d "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" \
