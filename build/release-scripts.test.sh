@@ -423,6 +423,10 @@ user_install "$work/home \"a\" b é"
 check "a desktop entry under a home with spaces and quotes runs the installed app" \
 	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
 	"0 Exec=\"$work/home \\\\\"a\\\\\" b é/.local/lib/remnants/remnants\" --ozone-platform-hint=auto %F"
+user_install "$work/home-esc" --prefix "$work/home-esc/"'a&b|c\d$e`f%g'
+check "a desktop entry escapes a backslash, dollar, backquote and percent sign in the install path" \
+	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
+	"0 Exec=\"$work/home-esc/"'a&b|c\\\\d\\$e\\`f%%g'"/remnants\" --ozone-platform-hint=auto %F"
 
 # ldd stops on a binary it cannot read, such as the other architecture's.
 mkdir "$work/noldd"
