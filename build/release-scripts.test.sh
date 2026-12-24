@@ -424,6 +424,14 @@ check "a desktop entry under a home with spaces and quotes runs the installed ap
 	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
 	"0 Exec=\"$work/home \\\\\"a\\\\\" b é/.local/lib/remnants/remnants\" --ozone-platform-hint=auto %F"
 
+# ldd stops on a binary it cannot read, such as the other architecture's.
+mkdir "$work/noldd"
+printf '#!/bin/sh\necho "not a dynamic executable" >&2\nexit 1\n' > "$work/noldd/ldd"
+chmod +x "$work/noldd/ldd"
+PATH="$work/noldd:$PATH" user_install "$work/home-ldd"
+check "an install goes on when ldd cannot read the app" "$status $(readlink "$HOME/.local/bin/remnants")" \
+	"0 $HOME/.local/lib/remnants/bin/remnants"
+
 export HOME=$real_home
 
 exit "$failed"

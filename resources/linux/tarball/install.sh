@@ -70,7 +70,7 @@ fi
 # loader's own error names a path inside the install rather than what to fetch.
 # ldd names the libraries themselves, before anything has been copied anywhere.
 if command -v ldd >/dev/null 2>&1; then
-	missing=$(ldd "$here/$APP" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u)
+	missing=$(ldd "$here/$APP" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u) || true
 	if [ -n "$missing" ]; then
 		echo "These shared libraries are missing on this system:" >&2
 		echo "$missing" | sed 's/^/  /' >&2
