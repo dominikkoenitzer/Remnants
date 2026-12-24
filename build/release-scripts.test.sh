@@ -452,6 +452,14 @@ status=0
 PATH="$work/mime:$PATH" bash "$tarball_dir/uninstall.sh" --user > "$work/out" 2> "$work/err" || status=$?
 check "an uninstall with nothing installed finishes without an error" "$status $(cat "$work/err")" "0 "
 
+# A tar that stops halfway through writing the archive.
+mkdir "$work/halftar"
+printf '#!/bin/sh\n[ "$1" = -czf ] && echo half > "$2"\nexit 2\n' > "$work/halftar/tar"
+chmod +x "$work/halftar/tar"
+status=0
+PATH="$work/halftar:$PATH" bash "$odd/repo/build/linux/package-tarball.sh" x64 1.0.0 "$odd/half" > /dev/null 2>&1 || status=$?
+check "a tarball stopped halfway leaves no archive behind" "$status $(ls -A "$odd/half" | tr '\n' ' ')" "2 "
+
 export HOME=$real_home
 
 exit "$failed"

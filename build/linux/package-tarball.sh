@@ -48,7 +48,7 @@ exec_path="/opt/$app/$app"
 launch="$exec_path --ozone-platform-hint=auto"
 
 stagedir=$(mktemp -d)
-trap 'rm -rf "$stagedir"' EXIT
+trap 'rm -rf "$stagedir" ${partial:+"$partial"}' EXIT
 dist="Remnants-linux-$arch"
 stage="$stagedir/$dist"
 
@@ -92,5 +92,8 @@ chmod +x "$stage/install.sh" "$stage/uninstall.sh"
 
 mkdir -p "$outdir"
 tarball="$outdir/$dist-$version.tar.gz"
-tar -czf "$tarball" -C "$stagedir" "$dist"
+# Written under another name first, so a run stopped halfway leaves no broken archive under the real one.
+partial="$tarball.partial"
+tar -czf "$partial" -C "$stagedir" "$dist"
+mv -f "$partial" "$tarball"
 echo "Wrote $tarball ($(du -h "$tarball" | cut -f1))"
