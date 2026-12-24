@@ -51,6 +51,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+asked=$prefix
 if [ "$mode" = user ]; then
 	: "${prefix:=$HOME/.local/lib/$APP}"
 	bindir="$HOME/.local/bin"
@@ -66,11 +67,55 @@ else
 	fi
 fi
 
+# The real path of $1 goes into the variable $2; NUL-ended, so a line break at its end survives.
+real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
+
+# Whether $1, a real path, is a folder other programs share, or holds one.
+is_shared() {
+	local home dir shared homes
+	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
+	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib)
+	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
+	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
+		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
+	fi
+	# As root HOME can be root's, so every home the system knows counts. The caller of sudo is asked for by name, because a directory server may not list everyone.
+	homes=("${HOME:-}")
+	while IFS= read -r home; do
+		homes+=("$home")
+	done < <({ getent passwd "${SUDO_USER:-}" || true; getent passwd || true; } 2>/dev/null | cut -d: -f6)
+	for home in "${homes[@]}"; do
+		if [ -n "$home" ]; then
+			shared+=("$home" "$home/.local" "$home/.local/lib" "$home/.local/share" "$home/.local/bin")
+		fi
+	done
+	while IFS= read -r -d '' dir; do
+		case "$dir/" in
+		"${1%/}/"*) return 0 ;;
+		esac
+	done < <(realpath -mz -- "${shared[@]}")
+	return 1
+}
+
+if ! real_path "$prefix" real; then
+	echo "Could not work out the real path of $prefix, so nothing was installed." >&2
+	exit 1
+fi
+if is_shared "$real"; then
+	echo "$real is a folder other programs share, or holds one, so nothing was installed." >&2
+	echo "Give $NAME a folder of its own, such as ${real%/}/$APP." >&2
+	exit 1
+fi
+# The default keeps its spelling unless it is a symlink itself.
+if [ -n "$asked" ] || [ -L "$prefix" ]; then
+	prefix=$real
+fi
+
 # A minimal system can be missing libraries Electron links against, and the
 # loader's own error names a path inside the install rather than what to fetch.
 # ldd names the libraries themselves, before anything has been copied anywhere.
 if command -v ldd >/dev/null 2>&1; then
-	missing=$(ldd "$here/$APP" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u)
+	missing=$(ldd "$here/$APP" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u) || true
 	if [ -n "$missing" ]; then
 		echo "These shared libraries are missing on this system:" >&2
 		echo "$missing" | sed 's/^/  /' >&2
@@ -81,23 +126,102 @@ if command -v ldd >/dev/null 2>&1; then
 	fi
 fi
 
+# What goes under the prefix. install.sh and the staged share/ tree do not; share/ is placed separately below.
+files=()
+while IFS= read -r -d '' file; do
+	files+=("${file#./}")
+done < <(cd "$here" && find . \( -path ./install.sh -o -path ./share \) -prune -o ! -path . -print0)
+
+# uninstall.sh deletes only what this list names: paths relative to the prefix, each ended by a NUL.
+list="$prefix/.$APP-files"
+# An install from before the list existed made its folders itself; its uninstall.sh gives it away.
+unlisted=""
+if [ ! -e "$list" ] && [ -f "$prefix/$APP" ] &&
+	grep -qsF "Remove an $NAME install made by install.sh." "$prefix/uninstall.sh"; then
+	unlisted=1
+fi
+
+# Only what an earlier install put there may be replaced. Anything else under one of these names is
+# somebody's own, and it would be lost now and deleted by the uninstall later.
+declare -A ours=()
+if [ -f "$list" ]; then
+	while IFS= read -r -d '' file; do
+		ours["/$file"]=1
+	done <"$list"
+fi
+if [ -z "$unlisted" ]; then
+	for file in "${files[@]}"; do
+		path="$prefix/$file"
+		if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+			continue
+		fi
+		if [ -n "${ours["/$file"]:-}" ]; then
+			continue
+		fi
+		# A folder both have is shared, not replaced.
+		if [ -d "$path" ] && [ ! -L "$path" ] && [ -d "$here/$file" ] && [ ! -L "$here/$file" ]; then
+			continue
+		fi
+		printf 'Nothing was installed, because %s already has something else named %q.\n' "$prefix" "$file" >&2
+		echo "Give $NAME a folder of its own, such as ${prefix%/}/$APP." >&2
+		exit 1
+	done
+fi
+
 echo "Installing $NAME $VERSION into $prefix"
 
-# tar rather than cp so symlinks and the executable bits survive. install.sh,
-# uninstall.sh and the staged share/ tree are placed separately below.
-install -d "$prefix"
-tar -cf - -C "$here" --exclude=./install.sh --exclude=./uninstall.sh --exclude=./share . |
-	tar -xf - -C "$prefix"
+# Every target folder is made and checked first, so one it cannot write stops the install before anything is copied.
+for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sharedir/metainfo" \
+	"$sharedir/mime/packages" "$bindir" "$prefix"; do
+	if ! install -d "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
+		echo "Cannot write to $dir." >&2
+		exit 1
+	fi
+done
+
+# A link under this name would send the list somewhere else.
+rm -f "$list.new"
+{
+	if [ -f "$list" ]; then
+		while IFS= read -r -d '' file; do
+			if [ -e "$prefix/$file" ] || [ -L "$prefix/$file" ]; then
+				printf '%s\0' "$file"
+			fi
+		done <"$list"
+	fi
+	for file in "${files[@]}"; do
+		# A folder that was already there is not the install's to remove.
+		if [ -n "$unlisted" ] || [ ! -d "$prefix/$file" ] || [ -L "$prefix/$file" ]; then
+			printf '%s\0' "$file"
+		fi
+	done
+} | LC_ALL=C sort -zu >"$list.new"
+mv -f "$list.new" "$list"
+
+# tar rather than cp so symlinks and the executable bits survive. It copies the
+# names collected above and no others. cd rather than -C, where tar can read a
+# backslash in the folder's name as an escape.
+printf '%s\0' . "${files[@]/#/./}" |
+	(cd "$here" && tar -cf - --null --no-recursion -T -) |
+	(cd "$prefix" && tar -xf -)
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
 
+# Exec splits on spaces, so the path is quoted and escaped as the desktop entry spec asks.
+exec_path=$prefix/$APP
+exec_path=${exec_path//\\/'\\\\'}
+exec_path=${exec_path//\"/'\\"'}
+exec_path=${exec_path//\`/'\\`'}
+exec_path=${exec_path//\$/'\\$'}
+exec_path=\"${exec_path//%/%%}\"
 # The shipped .desktop files point at the default prefix; retarget them if this
 # install went elsewhere.
 retarget() {
-	sed "s|/opt/$APP/$APP|$prefix/$APP|g" "$1"
+	local line
+	while IFS= read -r line || [ -n "$line" ]; do
+		printf '%s\n' "${line//"/opt/$APP/$APP"/"$exec_path"}"
+	done <"$1"
 }
 
-install -d "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" \
-	"$sharedir/metainfo" "$sharedir/mime/packages"
 retarget "$here/share/applications/$APP.desktop" >"$sharedir/applications/$APP.desktop"
 retarget "$here/share/applications/$APP-url-handler.desktop" >"$sharedir/applications/$APP-url-handler.desktop"
 chmod 644 "$sharedir/applications/$APP.desktop" "$sharedir/applications/$APP-url-handler.desktop"
@@ -110,7 +234,6 @@ if [ "$mode" = system ]; then
 	install -Dm644 "$here/share/zsh/site-functions/_$APP" "$sharedir/zsh/site-functions/_$APP"
 fi
 
-install -d "$bindir"
 ln -sfn "$prefix/bin/$APP" "$bindir/$APP"
 
 # Chromium falls back to this helper when the kernel denies unprivileged user
@@ -127,9 +250,22 @@ command -v update-desktop-database >/dev/null && update-desktop-database -q "$sh
 command -v update-mime-database >/dev/null && update-mime-database "$sharedir/mime" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf "$sharedir/icons/hicolor" || true
 
-uninstall_cmd="$prefix/uninstall.sh"
+# A path as one word for the shell, so the printed command can be pasted as it is.
+word() {
+	local quote="'\\''"
+	case "$1" in
+	*[!A-Za-z0-9_./-]*) printf "'%s'" "${1//\'/"$quote"}" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+uninstall_cmd=$(word "$prefix/uninstall.sh")
 if [ "$mode" = user ]; then
 	uninstall_cmd="$uninstall_cmd --user"
+fi
+# uninstall.sh looks in the default folder unless it is told another.
+if [ -n "$asked" ]; then
+	uninstall_cmd="$uninstall_cmd --prefix $(word "$prefix")"
 fi
 
 echo

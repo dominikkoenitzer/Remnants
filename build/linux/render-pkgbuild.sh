@@ -20,12 +20,43 @@ template="$repo/resources/linux/arch/PKGBUILD.template"
 site=$(cd "$repo" && node -p "require('./product.json').downloadUrl")
 base="$site/releases/download/v$version"
 
+if [ ! -f "$dist/Remnants-linux-x64-$version.tar.gz" ] && [ ! -f "$dist/Remnants-linux-arm64-$version.tar.gz" ]; then
+	echo "No Linux tarball in $dist - skipping PKGBUILD."
+	exit 0
+fi
+
 sources=$(mktemp)
 release_sums=$(mktemp)
-trap 'rm -f "$sources" "$release_sums"' EXIT
+release_assets=$(mktemp)
+err=$(mktemp)
+trap 'rm -f "$sources" "$release_sums" "$release_assets" "$err"' EXIT
 fetched=false
-built=0
 arches=()
+
+stop() {
+	echo "$1" >&2
+	exit 1
+}
+
+# Only a release that does not exist or has no SHA256SUMS counts as having none.
+fetch_sums() {
+	if ! gh release view "v$version" --json assets --jq '.assets[].name' >"$release_assets" 2>"$err"; then
+		if grep -q "release not found" "$err"; then
+			return
+		fi
+		stop "Could not read the release v$version: $(head -n 1 "$err")"
+	fi
+	if ! grep -qx SHA256SUMS "$release_assets"; then
+		return
+	fi
+	if ! gh release download "v$version" -p SHA256SUMS -O "$release_sums" --clobber 2>"$err"; then
+		stop "Could not download SHA256SUMS of the release v$version: $(head -n 1 "$err")"
+	fi
+	# A whole file ends with a line break.
+	if [ ! -s "$release_sums" ] || [ -n "$(tail -c 1 "$release_sums")" ]; then
+		stop "SHA256SUMS of the release v$version came back empty or cut off."
+	fi
+}
 
 # makepkg arch : the arch as it appears in our tarball names
 for pair in x86_64:x64 aarch64:arm64; do
@@ -34,24 +65,23 @@ for pair in x86_64:x64 aarch64:arm64; do
 	name="Remnants-linux-$dist_arch-$version.tar.gz"
 	if [ -f "$dist/$name" ]; then
 		sum=$(sha256sum "$dist/$name" | cut -d' ' -f1)
-		built=$((built + 1))
 	else
 		if ! $fetched; then
-			gh release download "v$version" -p SHA256SUMS -O "$release_sums" --clobber 2>/dev/null || : >"$release_sums"
+			fetch_sums
 			fetched=true
 		fi
 		sum=$(awk -v name="$name" '$2 == name { print $1; exit }' "$release_sums")
-		[ -n "$sum" ] || continue
+		if [ -z "$sum" ]; then
+			if [ -s "$release_sums" ] && grep -qxF "$name" "$release_assets"; then
+				stop "SHA256SUMS of the release v$version has no line for $name, which is on the release."
+			fi
+			continue
+		fi
 	fi
 	arches+=("'$makepkg_arch'")
 	printf 'source_%s=("%s/%s")\n' "$makepkg_arch" "$base" "$name" >>"$sources"
 	printf "sha256sums_%s=('%s')\n" "$makepkg_arch" "$sum" >>"$sources"
 done
-
-if [ "$built" -eq 0 ]; then
-	echo "No Linux tarball in $dist - skipping PKGBUILD."
-	exit 0
-fi
 
 desc=$(cd "$repo" && node -p "require('./package.json').description || 'A clean, AI-free code editor built on Code - OSS'")
 app=$(cd "$repo" && node -p "require('./product.json').applicationName")

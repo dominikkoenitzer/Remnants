@@ -91,6 +91,20 @@ test.describe("links", () => {
     expect(linked.filter((n) => !published.has(n))).toEqual([]);
   });
 
+  test("a malformed address is refused and the server keeps answering", async ({ request }) => {
+    const bad = await request.get("/%E0%A4%A", { maxRedirects: 0 });
+    expect(bad.status()).toBe(400);
+    expect((await request.get("/llms.txt")).status()).toBe(200);
+  });
+
+  test("llms.txt names every system the download addresses serve", async ({ request }) => {
+    const llms = await (await request.get("/llms.txt")).text();
+    const systems = { "/download/windows": "Windows", "/download/mac": "macOS", "/download/linux": "Linux" };
+    for (const [path, system] of Object.entries(systems)) {
+      if ((await request.get(path, { maxRedirects: 0 })).status() === 307) expect(llms, path).toMatch(new RegExp(`^- Runs on .*\\b${system}\\b`, "m"));
+    }
+  });
+
   test("nothing points to the diagnostics page", async ({ request }) => {
     expect(html).not.toMatch(/["'(]\/diag\b/);
     const llms = await request.get("/llms.txt");
