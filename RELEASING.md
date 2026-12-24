@@ -151,7 +151,7 @@ gh release create "v$version" dist/* \
 
 ## What the packaging scripts do
 
-- **`build/linux/package-tarball.sh`** renames `../VSCode-linux-<arch>` to
+- **`build/linux/package-tarball.sh`** copies `../VSCode-linux-<arch>` to
   `Remnants-linux-<arch>`, renders the desktop entry, URL handler, icon, AppStream
   metadata, MIME type and shell completions from the templates in `resources/linux`,
   adds `install.sh` / `uninstall.sh`, and tars it. It needs no sysroot and installs

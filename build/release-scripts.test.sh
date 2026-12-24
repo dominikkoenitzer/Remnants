@@ -17,15 +17,35 @@ cat > "$work/bin/gh" <<'EOF'
 # Stand-in gh. $GH_STATE is none, draft, published or broken; $GH_ASSETS lists the
 # release's assets; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
 # release, empty for none or broken; $GH_SUMS is the release's SHA256SUMS, if
-# it has one; every call is appended to $GH_LOG.
+# it has one; $GH_STATE signedout is a gh without a token; $GH_CUT is fault, empty,
+# cut or line for a download that goes wrong; every call is appended to $GH_LOG.
 echo "$*" >> "$GH_LOG"
+if [ "$GH_STATE" = "signedout" ]; then
+	printf '%s\n' "To get started with GitHub CLI, please run:  gh auth login" "Alternatively, set the GH_TOKEN environment variable." >&2
+	exit 4
+fi
 if [ "$1 $2" = "release download" ]; then
-	if [ "$GH_STATE" = "none" ] || [ "$GH_STATE" = "broken" ] || [ ! -f "${GH_SUMS:-}" ]; then
+	if [ "$GH_STATE" = "none" ]; then
 		echo "release not found" >&2
 		exit 1
 	fi
+	if [ "$GH_STATE" = "broken" ] || [ "${GH_CUT:-}" = "fault" ]; then
+		echo "HTTP 502: Bad Gateway" >&2
+		exit 1
+	fi
+	if [ ! -f "${GH_SUMS:-}" ]; then
+		echo "no assets match the file pattern" >&2
+		exit 1
+	fi
 	while [ $# -gt 0 ]; do
-		if [ "$1" = "-O" ]; then cp "$GH_SUMS" "$2"; fi
+		if [ "$1" = "-O" ]; then
+			case "${GH_CUT:-}" in
+			empty) : > "$2" ;;
+			cut) head -c 100 "$GH_SUMS" > "$2" ;;
+			line) head -n 1 "$GH_SUMS" > "$2" ;;
+			*) cp "$GH_SUMS" "$2" ;;
+			esac
+		fi
 		shift
 	done
 	exit 0
@@ -231,8 +251,8 @@ check "an unreadable release stops" "$(version_check 1.0.0 all broken)" stop
 # stable-names.sh: one unversioned copy of every versioned asset.
 setup none "${everything[@]}"
 bash "$build/stable-names.sh" 1.0.0 "$work/dist" > /dev/null
-copies=$(cd "$work/dist" && ls -1 | grep -vxF -f <(printf '%s
-' "${everything[@]}") | sort | tr '
+copies=$(cd "$work/dist" && ls -1 | { grep -vxF -f <(printf '%s
+' "${everything[@]}") || true; } | sort | tr '
 ' ' ')
 check "every versioned asset gets a copy without the version" "$copies" 	"Remnants-darwin-arm64.dmg Remnants-darwin-arm64.zip Remnants-darwin-x64.dmg Remnants-darwin-x64.zip Remnants-linux-arm64.tar.gz Remnants-linux-x64.tar.gz Remnants-win32-arm64.zip Remnants-win32-x64.zip remnants-aarch64.rpm remnants-amd64.deb remnants-arm64.deb remnants-x86_64.rpm "
 before=$(ls -1 "$work/dist" | wc -l)
@@ -248,7 +268,10 @@ empty=$(sha256sum < /dev/null | cut -d' ' -f1)
 older=1111111111111111111111111111111111111111111111111111111111111111
 render() {
 	rm -f "$work/sums"
-	if [ $# -gt 0 ]; then printf '%s\n' "$@" > "$work/sums"; fi
+	if [ $# -gt 0 ]; then
+		printf '%s\n' "$@" > "$work/sums"
+		{ sed 's/^[^ ]*  //' "$work/sums"; echo SHA256SUMS; } > "$GH_ASSETS"
+	fi
 	export GH_SUMS="$work/sums"
 	status=0
 	bash "$build/linux/render-pkgbuild.sh" 1.0.0 "$work/dist" > "$work/out" 2>&1 || status=$?
@@ -289,6 +312,34 @@ check "a PKGBUILD for a new release covers what this run built" "$status $(pkgbu
 setup draft "${mac_only[@]}"
 render "$older  Remnants-linux-x64-1.0.0.tar.gz" "$older  Remnants-linux-arm64-1.0.0.tar.gz"
 check "a run without Linux writes no PKGBUILD over the release's one" "$status $(pkgbuild)" "0 none"
+
+# Only a release that is not there or has no SHA256SUMS has no checksum for the other architecture.
+# Anything else stops, or the release's PKGBUILD would lose that architecture.
+no_arm="0 arch=('x86_64');sha256sums_x86_64=('$empty');"
+setup draft Remnants-linux-x64-1.0.0.tar.gz
+echo Remnants-linux-arm64-1.0.0.tar.gz > "$GH_ASSETS"
+render
+check "a PKGBUILD for a release without SHA256SUMS covers what this run built" "$status $(pkgbuild)" "$no_arm"
+
+partial_run() {
+	setup draft "$1"
+	export GH_STATE=$2 GH_CUT=$3
+	render "$older  Remnants-linux-x64-1.0.0.tar.gz" "$older  Remnants-linux-arm64-1.0.0.tar.gz"
+	export GH_CUT=""
+}
+while IFS='|' read -r what state cut line; do
+	partial_run Remnants-linux-x64-1.0.0.tar.gz "$state" "$cut"
+	check "a one-architecture run with $what stops with one line and no PKGBUILD" "$status $(pkgbuild) $(cat "$work/out")" "1 none $line"
+done <<'EOF'
+a network fault|broken||Could not read the release v1.0.0: HTTP 502: Bad Gateway
+no sign-in|signedout||Could not read the release v1.0.0: To get started with GitHub CLI, please run:  gh auth login
+a network fault in the download|draft|fault|Could not download SHA256SUMS of the release v1.0.0: HTTP 502: Bad Gateway
+an empty SHA256SUMS|draft|empty|SHA256SUMS of the release v1.0.0 came back empty or cut off.
+a SHA256SUMS cut off in a line|draft|cut|SHA256SUMS of the release v1.0.0 came back empty or cut off.
+a SHA256SUMS cut off after a line|draft|line|SHA256SUMS of the release v1.0.0 has no line for Remnants-linux-arm64-1.0.0.tar.gz, which is on the release.
+EOF
+partial_run Remnants-darwin-arm64-1.0.0.dmg broken ""
+check "a run without Linux does not ask for the release" "$status $(pkgbuild) $(cat "$GH_LOG")" "0 none "
 
 # release-notes.sh documents exactly the files release-assets.sh names.
 printf '%s\n' "${everything[@]}" > "$work/list"
@@ -469,6 +520,309 @@ mkdir "$HOME"
 status=0
 PATH="$work/mime:$PATH" bash "$tarball_dir/uninstall.sh" --user > "$work/out" 2> "$work/err" || status=$?
 check "an uninstall with nothing installed finishes without an error" "$status $(cat "$work/err")" "0 "
+
+# uninstall.sh deletes only what install.sh wrote down, and neither script takes a folder other programs share.
+mkdir "$tarball_dir/odd names" "$tarball_dir/empty"
+touch "$tarball_dir/odd names/a b" "$tarball_dir/odd names/it's \"q\"" "$tarball_dir/odd names/back\\slash [x]*" \
+	"$tarball_dir/odd names/two"$'\n'"lines" "$tarball_dir/-dash"
+ln -s "odd names/a b" "$tarball_dir/link"
+
+user_uninstall() {
+	status=0
+	bash "$tarball_dir/uninstall.sh" --user "$@" > "$work/out" 2> "$work/err" || status=$?
+}
+# Every file, link and folder under $1 with its contents, to see that nothing changed.
+snapshot() { (cd "$1" && find . -printf '%P %y %l\0' | sort -z | tr '\0' '\n' && find . -type f -exec cat {} +) | cksum; }
+# The files and links left under $1, without the caches the system's own tools write there.
+left_files() {
+	(cd "$1" && find . ! -type d ! -path './.local/share/mime/[!p]*' ! -name mimeinfo.cache ! -name icon-theme.cache -printf '%P ')
+}
+
+# The system's shared folders are stand-ins under $sys, which the scripts add to the real ones.
+sys="$work/holder/sys"
+mkdir -p "$sys"
+user_install "$work/home-shared"
+other_home="$work/other-home"
+mkdir "$work/links" "$work/sudo"
+printf '#!/bin/sh\necho "other:x:1:1::%s:/bin/sh"\n' "$other_home" > "$work/sudo/getent"
+chmod +x "$work/sudo/getent"
+for dir in "$sys" "$sys"/{opt,usr,usr/local,home,root,etc,var,bin,lib,tmp} "$work/holder" \
+	"$HOME" "$HOME/.local" "$HOME/.local"/{lib,share,bin} "$other_home" "$other_home/.local/lib"; do
+	mkdir -p "$sys"/{opt,usr/local,home,root,etc,var,bin,lib,tmp} "$HOME/.local"/{lib,share,bin} "$other_home/.local/lib"
+	# A list there does not make the folder the install's.
+	echo mine > "$dir/keep"
+	printf 'keep\0' > "$dir/.remnants-files"
+	ln -sfn "$dir" "$work/links/shared"
+	before="$(snapshot "$work/holder") $(snapshot "$HOME") $(snapshot "$other_home")"
+	for script in install uninstall; do
+		wrong=""
+		for prefix in "$dir" "$work/links/shared" "$dir/" "$dir/none/.." "${dir%/*}//./${dir##*/}"; do
+			status=0
+			PATH="$work/sudo:$PATH" SUDO_USER=other INSTALL_TEST_ROOT="$sys" \
+				bash "$tarball_dir/$script.sh" --user --prefix "$prefix" > "$work/out" 2> "$work/err" || status=$?
+			after="$(snapshot "$work/holder") $(snapshot "$HOME") $(snapshot "$other_home")"
+			if [ "$status" != 1 ] || [ "$after" != "$before" ] || ! grep -q "a folder other programs share" "$work/err"; then
+				wrong+="$prefix "
+			fi
+		done
+		check "$script.sh refuses ${dir#"$work"/} in every spelling" "$wrong" ""
+	done
+	rm -f "$dir/keep" "$dir/.remnants-files"
+done
+
+# The guard on its own, asked about the real folders; it only answers.
+for script in install uninstall; do
+	guard=$(sed -n '/^real_path()/,/^}/p' "$tarball_dir/$script.sh")
+	wrong=""
+	for dir in / /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp; do
+		for root in "" "$sys"; do
+			(eval "$guard"; real_path "$dir" real; INSTALL_TEST_ROOT="$root" is_shared "$real") || wrong+="$dir "
+		done
+	done
+	(eval "$guard"; is_shared /opt/remnants) && wrong+=/opt/remnants
+	check "the guard of $script.sh knows the real folders, with and without a test root" "$wrong" ""
+done
+
+export HOME="$work/home-new"
+mkdir "$HOME"
+user_install "$HOME" --prefix "$HOME/.local/lib"
+check "an install into a shared folder that does not exist yet makes nothing" "$status $(ls -A "$HOME")" "1 "
+
+# Only the list proves an install, whatever the folder looks like.
+user_install "$work/home-foreign"
+mkdir "$work/foreign"
+echo mine > "$work/foreign/remnants"
+before="$(snapshot "$work/foreign") $(snapshot "$HOME")"
+user_uninstall --prefix "$work/foreign"
+check "an uninstall of a folder without a list touches nothing" \
+	"$status $(snapshot "$work/foreign") $(snapshot "$HOME") $(wc -l < "$work/err")" "1 $before 1"
+user_uninstall --prefix "$work/not-there"
+check "an uninstall of a named folder that is not there touches nothing" "$status $(snapshot "$HOME")" "1 ${before#* * }"
+
+user_install "$work/home-list"
+app="$HOME/.local/lib/remnants"
+check "the list names everything under the prefix but itself" \
+	"$(LC_ALL=C sort -z "$app/.remnants-files" | cksum)" \
+	"$(cd "$app" && find . -mindepth 1 ! -name .remnants-files -printf '%P\0' | LC_ALL=C sort -z | cksum)"
+check "the installed files are those of the tarball" \
+	"$(cd "$app" && find . ! -name .remnants-files -printf '%P %y %m %l\0' | sort -z | cksum)" \
+	"$(cd "$tarball_dir" && find . \( -path ./share -o -path ./install.sh \) -prune -o -printf '%P %y %m %l\0' | sort -z | cksum)"
+user_uninstall
+check "an install and its uninstall leave no file and no app folder" \
+	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
+
+user_install "$work/home-added"
+app="$HOME/.local/lib/remnants"
+echo mine > "$app/bin/my notes"
+mkdir "$app/my folder"
+user_uninstall
+check "files the install did not put there stay" "$status $(find "$app" -mindepth 1 -printf '%P,' 2>&1 | tr ',' '\n' | sort | tr '\n' ',')" \
+	"0 bin,bin/my notes,my folder,"
+check "and the uninstall says how many and where" "$(sed -n '/^Left in/,/^Remnants/p' "$work/out" | sort)" \
+	"$(printf '%s\n' "Left in $app, because the install did not put them there: 2" "  $app/bin/my\\ notes" "  $app/my\\ folder" \
+		"Remnants removed. Your settings in ~/.remnants were kept." | sort)"
+
+mkdir -p "$work/home-bin/app/bin"
+user_install "$work/home-bin" --prefix "$work/home-bin/app"
+user_uninstall --prefix "$work/home-bin/app"
+check "a folder that was there before the install stays" "$status $(find "$HOME/app" -mindepth 1 -printf '%P' 2>&1)" "0 bin"
+
+# A tar that stops after the first file it unpacks.
+mkdir "$work/cuttar"
+printf '#!/bin/sh\n[ "$1" = -xf ] || exec "%s" "$@"\nmkdir "${4:-.}/bin"\necho half > "${4:-.}/bin/remnants"\nexit 1\n' "$(command -v tar)" \
+	> "$work/cuttar/tar"
+chmod +x "$work/cuttar/tar"
+PATH="$work/cuttar:$PATH" user_install "$work/home-cut"
+cut=$status
+user_uninstall
+check "an install cut off halfway can still be removed" \
+	"$((cut != 0)) $status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "1 0  "
+
+if [ "$(id -u)" != 0 ]; then
+	user_install "$work/home-again"
+	chmod 555 "$HOME/.local/lib/remnants/bin"
+	user_uninstall
+	cut=$status
+	chmod 755 "$HOME/.local/lib/remnants/bin"
+	user_uninstall
+	check "an uninstall that could not delete a file can be run again" \
+		"$((cut != 0)) $status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "1 0  "
+fi
+
+# Lists that point outside the install.
+mkdir "$work/outside-dir"
+for entry in "../../../../outside" "bin/../../../../../outside" ".." "$work/outside" "moved/file" ""; do
+	echo mine | tee "$work/outside" > "$work/outside-dir/file"
+	user_install "$work/home-entry"
+	ln -sfn "$work/outside-dir" "$HOME/.local/lib/remnants/moved"
+	printf '%s\0' "$entry" >> "$HOME/.local/lib/remnants/.remnants-files"
+	before="$(snapshot "$HOME") $(cat "$work/outside" "$work/outside-dir/file")"
+	user_uninstall
+	check "a list with the entry '${entry/"$work"/}' is refused and nothing is deleted" \
+		"$status $(snapshot "$HOME") $(cat "$work/outside" "$work/outside-dir/file" 2>&1)" "1 $before"
+	rm -rf "$work/home-entry"
+done
+
+# A prefix with a space, both quotes and a line break, removed with the command install.sh prints.
+odd_prefix="$work/home-odd/my \"app\" it's"$'\n'"here"
+user_install "$work/home-odd" --prefix "$odd_prefix"
+check "an install into a folder with odd characters runs" "$status $("$HOME/.local/bin/remnants")" "0 cli"
+printed=$(sed -n '/^  uninstall:  /,/^$/p' "$work/out")
+status=0
+bash -c "${printed#  uninstall:  }" > "$work/out" 2> "$work/err" || status=$?
+check "the uninstall command install.sh prints removes it" "$status $(left_files "$HOME") $(ls -d "$HOME"/my* 2>/dev/null)" "0  "
+
+mkdir "$work/cwd"
+(cd "$work/cwd" && user_install "$work/home-rel" --prefix apps/remnants)
+export HOME="$work/home-rel"
+check "a relative --prefix gives a launcher and a menu entry with the full path" \
+	"$("$HOME/.local/bin/remnants") $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
+	"cli Exec=\"$work/cwd/apps/remnants/remnants\" --ozone-platform-hint=auto %F"
+
+mkdir "$work/real-app"
+ln -s "$work/real-app" "$work/links/app"
+user_install "$work/home-link" --prefix "$work/links/app"
+check "a prefix that is a symlink stands for its folder" "$status $(readlink "$HOME/.local/bin/remnants")" "0 $work/real-app/bin/remnants"
+user_uninstall --prefix "$work/links/app"
+check "and is removed with its launcher" "$status $(left_files "$HOME") $(ls -d "$work/real-app" 2>/dev/null)" "0  "
+
+# A newer version over an older one, with a file the newer one no longer has.
+mkdir "$tarball_dir/old"
+touch "$tarball_dir/old/file"
+user_install "$work/home-over"
+rm -r "$tarball_dir/old"
+user_install "$work/home-over"
+user_uninstall
+check "an install over an older one is removed with the older one's files" \
+	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
+
+# Two installs side by side share one menu; the entries in it are those of the last one installed.
+desktop=".local/share/applications/remnants.desktop"
+handler=".local/share/applications/remnants-url-handler.desktop"
+# What is left in the folders both installs share.
+shared_files() { left_files "$HOME" | tr ' ' '\n' | grep '^\.local/' | tr '\n' ' ' || true; }
+# The menu entries the uninstall says it left, without $HOME.
+named() { sed -n '/^Menu entries left/,/^[^ ]/p' "$work/out" | grep '^  ' | sed "s|^  $HOME/||" | tr '\n' ' ' || true; }
+
+for second in two 'one/two' 'od d "q" $x `y` 100%% a\d %f' one2; do
+	name=${second/\//-}
+	user_install "$work/home-side $name" --prefix "$work/home-side $name/one"
+	user_install "$HOME" --prefix "$HOME/$second"
+	before="$(snapshot "$HOME/.local/share/applications") $(shared_files)"
+	user_uninstall --prefix "$HOME/one"
+	check "removing the first of two installs keeps the menu of the second ($second)" \
+		"$status $(snapshot "$HOME/.local/share/applications") $(shared_files) $("$HOME/.local/bin/remnants")" "0 $before cli"
+	check "and names the entries that stay ($second)" \
+		"$(grep -c '^Menu entries left.*: 2$' "$work/out") $(grep -c 'remnants\(-url-handler\)\?\.desktop$' "$work/out")" "1 2"
+	user_uninstall --prefix "$HOME/$second"
+	check "removing the second one after it leaves nothing ($second)" "$status $(left_files "$HOME") $(grep -c '^Menu' "$work/out")" "0  0"
+
+	user_install "$HOME" --prefix "$HOME/one"
+	user_install "$HOME" --prefix "$HOME/$second"
+	user_uninstall --prefix "$HOME/$second"
+	check "removing the second of two installs first removes its menu ($second)" \
+		"$status $(shared_files) $("$HOME/one/bin/remnants")" "0  cli"
+	user_uninstall --prefix "$HOME/one"
+	check "removing the first one after it leaves nothing ($second)" "$status $(left_files "$HOME")" "0 "
+done
+
+# One entry of each install.
+user_install "$work/home-mixed" --prefix "$work/home-mixed/one"
+cp "$HOME/$handler" "$work/first-handler"
+user_install "$HOME" --prefix "$HOME/two"
+cp "$work/first-handler" "$HOME/$handler"
+user_uninstall --prefix "$HOME/two"
+check "each menu entry is looked at on its own" \
+	"$status $(ls "$HOME/.local/share/applications" | grep remnants) $(named)$(ls "$HOME/.local/share/icons/hicolor/512x512/apps" | wc -l)" \
+	"0 remnants-url-handler.desktop $handler 1"
+
+# Installed through a home that is a symlink, removed by its real path.
+mkdir "$work/real-home"
+ln -s "$work/real-home" "$work/link-home"
+user_install "$work/link-home"
+user_uninstall --prefix "$work/real-home/.local/lib/remnants"
+check "an entry that spells the same folder another way is the install's" "$status $(left_files "$work/real-home")" "0 "
+
+# Entries nobody can read as this install's.
+user_install "$work/home-unread"
+start="$HOME/.local/lib/remnants/remnants"
+for text in "" "[Desktop Entry]" "Exec=$start %F" "Exec=\"$start" "#Exec=\"$start\"" "Exec=\"remnants\"" \
+	"Exec=\"$start-other\"" "Exec=env \"$start\"" "TryExec=\"$start\""; do
+	user_install "$HOME"
+	printf '%s\n' "$text" > "$HOME/$desktop"
+	user_uninstall
+	check "an entry with '${text/"$HOME"/}' stays and is named" \
+		"$status $(cat "$HOME/$desktop" 2>&1) $(named)$(ls "$HOME/.local/share/icons/hicolor/512x512/apps" | wc -l) $(cat "$work/err")" "0 $text $desktop 1 "
+done
+user_install "$HOME"
+ln -sfn "$work/nowhere" "$HOME/$desktop"
+user_uninstall
+check "an entry that is a link to nothing stays and is named" "$status $(readlink "$HOME/$desktop") $(named)" "0 $work/nowhere $desktop "
+rm -f "$HOME/$desktop"
+if [ "$(id -u)" != 0 ]; then
+	user_install "$HOME"
+	chmod 000 "$HOME/$desktop"
+	user_uninstall
+	check "an entry that cannot be opened stays and is named" "$status $(ls "$HOME/$desktop") $(named)$(cat "$work/err")" "0 $HOME/$desktop $desktop "
+fi
+
+# A backslash in the prefix is a character like any other. The folders a tar that reads it as an escape
+# would unpack into are there, so a file that lands in one shows.
+for name in 'a\b' 'a\n' 'a\\b' 'a\101' 'a\'; do
+	user_install "$work/home-slashes" --prefix "$work/home-slashes/plain"
+	mkdir -p "$HOME/$name" "$HOME/aA" "$HOME/a" "$HOME/a"$'\n' "$HOME/a"$'\b' "$HOME/a\\" "$HOME/a\\b"
+	user_uninstall --prefix "$HOME/plain"
+	prefix="$HOME/$name"
+	around() { (cd "$HOME" && find . -path './.local' -prune -o -path "./${name//\\/\\\\}" -prune -o -printf '%P %y,') | tr '\n\b' '??'; }
+	before=$(around)
+	user_install "$HOME" --prefix "$prefix"
+	first=$status
+	user_install "$HOME" --prefix "$prefix"
+	check "an install and one over it work with the prefix $name" \
+		"$first $status $("$HOME/.local/bin/remnants" 2>&1) $(cd "$prefix" && find . ! -name .remnants-files -printf '%P %y %m %l\0' | sort -z | cksum)" \
+		"0 0 cli $(cd "$tarball_dir" && find . \( -path ./share -o -path ./install.sh \) -prune -o -printf '%P %y %m %l\0' | sort -z | cksum)"
+	check "and put nothing beside it ($name)" "$(around)" "$before"
+	user_uninstall --prefix "$prefix"
+	check "and the uninstall leaves nothing ($name)" "$status $(left_files "$HOME") $(ls -A "$prefix" 2> /dev/null) $(around)" "0   $before"
+	rm -rf "$work/home-slashes"
+done
+
+# A guard, green before the fix too: the same for the folder the tarball was unpacked into.
+mkdir "$work/from a\\b"
+cp -r "$tarball_dir" "$work/from a\\b/"
+export HOME="$work/home-from"
+status=0
+bash "$work/from a\\b/${tarball_dir##*/}/install.sh" --user > "$work/out" 2> "$work/err" || status=$?
+check "an install out of a folder with a backslash runs" "$status $("$HOME/.local/bin/remnants" 2>&1)" "0 cli"
+
+# The new list is a file of its own, whatever lies under its name.
+echo mine > "$work/linked"
+user_install "$work/home-newlist"
+app="$HOME/.local/lib/remnants"
+before=$(cksum < "$app/.remnants-files")
+ln -s "$work/linked" "$app/.remnants-files.new"
+user_install "$HOME"
+check "an install does not write its list through a link" \
+	"$status $(cat "$work/linked" | tr '\0' ' ') $(find "$app" -name '.remnants-files*' -printf '%P %y') $(cksum < "$app/.remnants-files")" \
+	"0 mine .remnants-files f $before"
+
+# The same over an install made before the list existed.
+user_install "$work/home-before"
+app="$HOME/.local/lib/remnants"
+rm -f "$app/.remnants-files"
+before=$(snapshot "$HOME")
+user_uninstall
+check "an uninstall of an install without a list touches nothing and says what to do" \
+	"$status $(snapshot "$HOME") $(grep -c 'install the current version into the same folder first' "$work/err")" "1 $before 1"
+user_install "$work/home-before"
+user_uninstall
+check "after installing over it the uninstall leaves nothing" "$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
+
+# The caches are left alone when their folder is gone.
+user_install "$work/home-caches"
+rm -r "$HOME/.local/share/mime" "$HOME/.local/share/icons"
+PATH="$work/mime:$PATH" user_uninstall
+check "an uninstall without the mime and icon folders finishes without an error" "$status $(cat "$work/err")" "0 "
 
 # A tar that stops halfway through writing the archive.
 mkdir "$work/halftar"

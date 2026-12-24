@@ -67,7 +67,13 @@ function notFound(res) {
 }
 
 createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+  } catch {
+    res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    return res.end("bad request");
+  }
 
   for (const route of routes) {
     const m = route.re.exec(path);

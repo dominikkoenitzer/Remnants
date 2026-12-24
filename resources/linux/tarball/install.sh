@@ -51,6 +51,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+asked=$prefix
 if [ "$mode" = user ]; then
 	: "${prefix:=$HOME/.local/lib/$APP}"
 	bindir="$HOME/.local/bin"
@@ -66,10 +67,41 @@ else
 	fi
 fi
 
-# A trailing slash would put a double slash into the launcher link, which uninstall.sh compares as a string.
-while [ "${#prefix}" -gt 1 ] && [ "${prefix%/}" != "$prefix" ]; do
-	prefix=${prefix%/}
-done
+# The real path of $1 goes into the variable $2; NUL-ended, so a line break at its end survives.
+real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
+
+# Whether $1, a real path, is a folder other programs share, or holds one.
+is_shared() {
+	local home dir shared
+	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
+	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
+	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
+		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
+	fi
+	# Under sudo HOME can be root's, so the home of the person who called it counts too.
+	for home in "${HOME:-}" "$(getent passwd "${SUDO_USER:-}" 2>/dev/null | cut -d: -f6)"; do
+		if [ -n "$home" ]; then
+			shared+=("$home" "$home/.local" "$home/.local/lib" "$home/.local/share" "$home/.local/bin")
+		fi
+	done
+	while IFS= read -r -d '' dir; do
+		case "$dir/" in
+		"${1%/}/"*) return 0 ;;
+		esac
+	done < <(realpath -mz -- "${shared[@]}")
+	return 1
+}
+
+real_path "$prefix" real
+if is_shared "$real"; then
+	echo "$real is a folder other programs share, or holds one, so nothing was installed." >&2
+	echo "Give $NAME a folder of its own, such as ${real%/}/$APP." >&2
+	exit 1
+fi
+# The default keeps its spelling unless it is a symlink itself.
+if [ -n "$asked" ] || [ -L "$prefix" ]; then
+	prefix=$real
+fi
 
 # A minimal system can be missing libraries Electron links against, and the
 # loader's own error names a path inside the install rather than what to fetch.
@@ -88,6 +120,12 @@ fi
 
 echo "Installing $NAME $VERSION into $prefix"
 
+# What goes under the prefix. install.sh and the staged share/ tree do not; share/ is placed separately below.
+files=()
+while IFS= read -r -d '' file; do
+	files+=("${file#./}")
+done < <(cd "$here" && find . \( -path ./install.sh -o -path ./share \) -prune -o ! -path . -print0)
+
 # Every target folder is made and checked first, so one it cannot write stops the install before anything is copied.
 for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sharedir/metainfo" \
 	"$sharedir/mime/packages" "$bindir" "$prefix"; do
@@ -97,10 +135,38 @@ for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sha
 	fi
 done
 
-# tar rather than cp so symlinks and the executable bits survive. install.sh,
-# uninstall.sh and the staged share/ tree are placed separately below.
-tar -cf - -C "$here" --exclude=./install.sh --exclude=./uninstall.sh --exclude=./share . |
-	tar -xf - -C "$prefix"
+# uninstall.sh deletes only what this list names: paths relative to the prefix, each ended by a NUL.
+list="$prefix/.$APP-files"
+# An install from before the list existed made its folders itself.
+unlisted=""
+if [ ! -e "$list" ] && [ -f "$prefix/$APP" ]; then
+	unlisted=1
+fi
+# A link under this name would send the list somewhere else.
+rm -f "$list.new"
+{
+	if [ -f "$list" ]; then
+		while IFS= read -r -d '' file; do
+			if [ -e "$prefix/$file" ] || [ -L "$prefix/$file" ]; then
+				printf '%s\0' "$file"
+			fi
+		done <"$list"
+	fi
+	for file in "${files[@]}"; do
+		# A folder that was already there is not the install's to remove.
+		if [ -n "$unlisted" ] || [ ! -d "$prefix/$file" ] || [ -L "$prefix/$file" ]; then
+			printf '%s\0' "$file"
+		fi
+	done
+} | LC_ALL=C sort -zu >"$list.new"
+mv -f "$list.new" "$list"
+
+# tar rather than cp so symlinks and the executable bits survive. It copies the
+# names collected above and no others. cd rather than -C, where tar can read a
+# backslash in the folder's name as an escape.
+printf '%s\0' . "${files[@]/#/./}" |
+	(cd "$here" && tar -cf - --null --no-recursion -T -) |
+	(cd "$prefix" && tar -xf -)
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
 
 # Exec splits on spaces, so the path is quoted and escaped as the desktop entry spec asks.
@@ -147,9 +213,22 @@ command -v update-desktop-database >/dev/null && update-desktop-database -q "$sh
 command -v update-mime-database >/dev/null && update-mime-database "$sharedir/mime" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf "$sharedir/icons/hicolor" || true
 
-uninstall_cmd="$prefix/uninstall.sh"
+# A path as one word for the shell, so the printed command can be pasted as it is.
+word() {
+	local quote="'\\''"
+	case "$1" in
+	*[!A-Za-z0-9_./-]*) printf "'%s'" "${1//\'/"$quote"}" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+uninstall_cmd=$(word "$prefix/uninstall.sh")
 if [ "$mode" = user ]; then
 	uninstall_cmd="$uninstall_cmd --user"
+fi
+# uninstall.sh looks in the default folder unless it is told another.
+if [ -n "$asked" ]; then
+	uninstall_cmd="$uninstall_cmd --prefix $(word "$prefix")"
 fi
 
 echo

@@ -4,7 +4,7 @@
 
 Remnants keeps the editor, IntelliSense, the integrated terminal, Git and the debugger. The chat panel, agent sessions, voice and the bundled AI extension are removed, telemetry and crash reporting are off, and nothing asks you to sign in.
 
-- Runs on Windows x64 and Windows on ARM. The installer sets it up for the current user only, so it needs no admin rights.
+- Runs on Windows x64 and Windows on ARM, macOS on Apple silicon and Intel, and Linux x64 and arm64. The Windows installer sets it up for the current user only, so it needs no admin rights.
 - Extensions come from the Open VSX registry.
 - Settings, keybindings and profiles live in `%APPDATA%\Remnants`. Extensions live in `%USERPROFILE%\.remnants\extensions`.
 - It has no built-in updater. New versions come from this page.
