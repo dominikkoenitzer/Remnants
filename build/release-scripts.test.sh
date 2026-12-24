@@ -432,6 +432,15 @@ PATH="$work/noldd:$PATH" user_install "$work/home-ldd"
 check "an install goes on when ldd cannot read the app" "$status $(readlink "$HOME/.local/bin/remnants")" \
 	"0 $HOME/.local/lib/remnants/bin/remnants"
 
+if [ "$(id -u)" != 0 ]; then
+	mkdir -p "$work/home-ro/.local/share"
+	chmod 555 "$work/home-ro/.local/share"
+	user_install "$work/home-ro"
+	check "an install into a read-only share folder stops before copying the app" \
+		"$status $(ls -A "$HOME/.local/lib/remnants" 2>/dev/null | tr '\n' ' ')" "1 "
+	chmod 755 "$work/home-ro/.local/share"
+fi
+
 export HOME=$real_home
 
 exit "$failed"

@@ -83,9 +83,17 @@ fi
 
 echo "Installing $NAME $VERSION into $prefix"
 
+# Every target folder is made and checked first, so one it cannot write stops the install before anything is copied.
+for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sharedir/metainfo" \
+	"$sharedir/mime/packages" "$bindir" "$prefix"; do
+	if ! install -d "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
+		echo "Cannot write to $dir." >&2
+		exit 1
+	fi
+done
+
 # tar rather than cp so symlinks and the executable bits survive. install.sh,
 # uninstall.sh and the staged share/ tree are placed separately below.
-install -d "$prefix"
 tar -cf - -C "$here" --exclude=./install.sh --exclude=./uninstall.sh --exclude=./share . |
 	tar -xf - -C "$prefix"
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
@@ -106,8 +114,6 @@ retarget() {
 	done <"$1"
 }
 
-install -d "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" \
-	"$sharedir/metainfo" "$sharedir/mime/packages"
 retarget "$here/share/applications/$APP.desktop" >"$sharedir/applications/$APP.desktop"
 retarget "$here/share/applications/$APP-url-handler.desktop" >"$sharedir/applications/$APP-url-handler.desktop"
 chmod 644 "$sharedir/applications/$APP.desktop" "$sharedir/applications/$APP-url-handler.desktop"
@@ -120,7 +126,6 @@ if [ "$mode" = system ]; then
 	install -Dm644 "$here/share/zsh/site-functions/_$APP" "$sharedir/zsh/site-functions/_$APP"
 fi
 
-install -d "$bindir"
 ln -sfn "$prefix/bin/$APP" "$bindir/$APP"
 
 # Chromium falls back to this helper when the kernel denies unprivileged user
