@@ -602,6 +602,68 @@ check "an uninstall of a folder without a list touches nothing" \
 user_uninstall --prefix "$work/not-there"
 check "an uninstall of a named folder that is not there touches nothing" "$status $(snapshot "$HOME")" "1 ${before#* * }"
 
+# A folder in use keeps the owner's files: the install stops before the first write and names the one in its way.
+taken() {
+	before="$(snapshot "$work/taken") $(snapshot "$HOME")"
+	user_install "$HOME" --prefix "$work/taken"
+	check "$1" "$status $(snapshot "$work/taken") $(snapshot "$HOME") $(grep -cE "already has something else named $2\.\$" "$work/err")" "1 $before 1"
+}
+export HOME="$work/home-taken"
+mkdir "$HOME"
+while IFS='|' read what name make; do
+	mkdir "$work/taken"
+	echo mine > "$work/taken/other"
+	(cd "$work/taken" && eval "$make")
+	taken "an install over $what of the owner's stops" "$name"
+	rm -r "$work/taken"
+done <<'EOF'
+a file|-dash|echo mine > ./-dash
+a program of the same name|remnants|echo mine > remnants
+a program of the same name beside another uninstall.sh|(remnants\|uninstall.sh)|echo mine > remnants; echo mine > uninstall.sh
+a dangling link|link|ln -s nowhere link
+a folder where the package has a file|-dash|mkdir ./-dash
+a file where the package has a folder|bin|echo mine > bin
+a link to a folder elsewhere|bin|mkdir else; ln -s else bin
+a file in a folder both have|bin/remnants|mkdir bin; echo mine > bin/remnants
+EOF
+user_install "$HOME" --prefix "$work/taken"
+echo mine > "$work/taken/new file"
+echo ours > "$tarball_dir/new file"
+taken "an update that brings a name the owner already uses stops" 'new\\ file'
+user_uninstall --prefix "$work/taken"
+check "and the uninstall leaves the owner's file" "$status $(find "$work/taken" -mindepth 1 -printf '%P ') $(cat "$work/taken/new file")" "0 new file  mine"
+rm -r "$work/taken"
+user_install "$HOME" --prefix "$work/taken"
+echo newer > "$tarball_dir/new file"
+user_install "$HOME" --prefix "$work/taken"
+check "an update replaces what the install before it brought" "$status $(cat "$work/taken/new file")" "0 newer"
+rm "$work/taken/.remnants-files"
+echo newest > "$tarball_dir/new file"
+user_install "$HOME" --prefix "$work/taken"
+check "an install from before the list existed is updated" "$status $(cat "$work/taken/new file")" "0 newest"
+user_uninstall --prefix "$work/taken"
+rm "$tarball_dir/new file"
+
+# Root through su has no SUDO_USER, so the homes come from the whole passwd list.
+bob="$work/bob-home"
+mkdir "$bob" "$work/su" "$work/noreal"
+printf '#!/bin/sh\n[ $# = 1 ] || exit 2\necho "root:x:0:0::/root:/bin/sh"\necho "bob:x:1:1::%s:/bin/sh"\n' "$bob" > "$work/su/getent"
+printf '#!/bin/sh\nexit 1\n' > "$work/noreal/realpath"
+chmod +x "$work/su/getent" "$work/noreal/realpath"
+echo mine > "$bob/keep"
+printf 'keep\0' > "$bob/.remnants-files"
+before=$(snapshot "$bob")
+for script in install uninstall; do
+	status=0
+	(unset SUDO_USER; PATH="$work/su:$PATH" bash "$tarball_dir/$script.sh" --user --prefix "$bob") > "$work/out" 2> "$work/err" || status=$?
+	check "$script.sh refuses another person's home without sudo" \
+		"$status $(snapshot "$bob") $(grep -c "a folder other programs share" "$work/err")" "1 $before 1"
+	status=0
+	PATH="$work/noreal:$PATH" bash "$tarball_dir/$script.sh" --user --prefix "$bob/app" > "$work/out" 2> "$work/err" || status=$?
+	check "$script.sh says so when it cannot work out the real path" \
+		"$status $(snapshot "$bob") $(wc -l < "$work/err")" "1 $before 1"
+done
+
 user_install "$work/home-list"
 app="$HOME/.local/lib/remnants"
 check "the list names everything under the prefix but itself" \

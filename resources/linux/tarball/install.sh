@@ -72,15 +72,19 @@ real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
 
 # Whether $1, a real path, is a folder other programs share, or holds one.
 is_shared() {
-	local home dir shared
+	local home dir shared homes
 	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
 	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib)
 	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
 	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
 		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
 	fi
-	# Under sudo HOME can be root's, so the home of the person who called it counts too.
-	for home in "${HOME:-}" "$(getent passwd "${SUDO_USER:-}" 2>/dev/null | cut -d: -f6)"; do
+	# As root HOME can be root's, so every home the system knows counts. The caller of sudo is asked for by name, because a directory server may not list everyone.
+	homes=("${HOME:-}")
+	while IFS= read -r home; do
+		homes+=("$home")
+	done < <({ getent passwd "${SUDO_USER:-}" || true; getent passwd || true; } 2>/dev/null | cut -d: -f6)
+	for home in "${homes[@]}"; do
 		if [ -n "$home" ]; then
 			shared+=("$home" "$home/.local" "$home/.local/lib" "$home/.local/share" "$home/.local/bin")
 		fi
@@ -93,7 +97,10 @@ is_shared() {
 	return 1
 }
 
-real_path "$prefix" real
+if ! real_path "$prefix" real; then
+	echo "Could not work out the real path of $prefix, so nothing was installed." >&2
+	exit 1
+fi
 if is_shared "$real"; then
 	echo "$real is a folder other programs share, or holds one, so nothing was installed." >&2
 	echo "Give $NAME a folder of its own, such as ${real%/}/$APP." >&2
@@ -119,13 +126,49 @@ if command -v ldd >/dev/null 2>&1; then
 	fi
 fi
 
-echo "Installing $NAME $VERSION into $prefix"
-
 # What goes under the prefix. install.sh and the staged share/ tree do not; share/ is placed separately below.
 files=()
 while IFS= read -r -d '' file; do
 	files+=("${file#./}")
 done < <(cd "$here" && find . \( -path ./install.sh -o -path ./share \) -prune -o ! -path . -print0)
+
+# uninstall.sh deletes only what this list names: paths relative to the prefix, each ended by a NUL.
+list="$prefix/.$APP-files"
+# An install from before the list existed made its folders itself; its uninstall.sh gives it away.
+unlisted=""
+if [ ! -e "$list" ] && [ -f "$prefix/$APP" ] &&
+	grep -qsF "Remove an $NAME install made by install.sh." "$prefix/uninstall.sh"; then
+	unlisted=1
+fi
+
+# Only what an earlier install put there may be replaced. Anything else under one of these names is
+# somebody's own, and it would be lost now and deleted by the uninstall later.
+declare -A ours=()
+if [ -f "$list" ]; then
+	while IFS= read -r -d '' file; do
+		ours["/$file"]=1
+	done <"$list"
+fi
+if [ -z "$unlisted" ]; then
+	for file in "${files[@]}"; do
+		path="$prefix/$file"
+		if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+			continue
+		fi
+		if [ -n "${ours["/$file"]:-}" ]; then
+			continue
+		fi
+		# A folder both have is shared, not replaced.
+		if [ -d "$path" ] && [ ! -L "$path" ] && [ -d "$here/$file" ] && [ ! -L "$here/$file" ]; then
+			continue
+		fi
+		printf 'Nothing was installed, because %s already has something else named %q.\n' "$prefix" "$file" >&2
+		echo "Give $NAME a folder of its own, such as ${prefix%/}/$APP." >&2
+		exit 1
+	done
+fi
+
+echo "Installing $NAME $VERSION into $prefix"
 
 # Every target folder is made and checked first, so one it cannot write stops the install before anything is copied.
 for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sharedir/metainfo" \
@@ -136,13 +179,6 @@ for dir in "$sharedir/applications" "$sharedir/icons/hicolor/512x512/apps" "$sha
 	fi
 done
 
-# uninstall.sh deletes only what this list names: paths relative to the prefix, each ended by a NUL.
-list="$prefix/.$APP-files"
-# An install from before the list existed made its folders itself.
-unlisted=""
-if [ ! -e "$list" ] && [ -f "$prefix/$APP" ]; then
-	unlisted=1
-fi
 # A link under this name would send the list somewhere else.
 rm -f "$list.new"
 {

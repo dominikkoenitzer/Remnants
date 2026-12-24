@@ -68,15 +68,19 @@ real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
 
 # Whether $1, a real path, is a folder other programs share, or holds one.
 is_shared() {
-	local home dir shared
+	local home dir shared homes
 	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
 	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib)
 	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
 	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
 		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
 	fi
-	# Under sudo HOME can be root's, so the home of the person who called it counts too.
-	for home in "${HOME:-}" "$(getent passwd "${SUDO_USER:-}" 2>/dev/null | cut -d: -f6)"; do
+	# As root HOME can be root's, so every home the system knows counts. The caller of sudo is asked for by name, because a directory server may not list everyone.
+	homes=("${HOME:-}")
+	while IFS= read -r home; do
+		homes+=("$home")
+	done < <({ getent passwd "${SUDO_USER:-}" || true; getent passwd || true; } 2>/dev/null | cut -d: -f6)
+	for home in "${homes[@]}"; do
 		if [ -n "$home" ]; then
 			shared+=("$home" "$home/.local" "$home/.local/lib" "$home/.local/share" "$home/.local/bin")
 		fi
@@ -89,7 +93,10 @@ is_shared() {
 	return 1
 }
 
-real_path "$prefix" real
+if ! real_path "$prefix" real; then
+	echo "Could not work out the real path of $prefix, so nothing was removed." >&2
+	exit 1
+fi
 if is_shared "$real"; then
 	echo "$real is a folder other programs share, or holds one, so nothing was removed." >&2
 	echo "Name the folder $NAME itself was installed into." >&2
