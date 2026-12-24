@@ -62,6 +62,11 @@ else
 	fi
 fi
 
+# The launcher link is compared below as a string, so a trailing slash must not count.
+while [ "${#prefix}" -gt 1 ] && [ "${prefix%/}" != "$prefix" ]; do
+	prefix=${prefix%/}
+done
+
 echo "Removing $NAME from $prefix"
 
 # Only unlink the symlink if it still points into this install, so a second

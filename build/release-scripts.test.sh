@@ -445,6 +445,16 @@ if [ "$(id -u)" != 0 ]; then
 	chmod 755 "$work/home-ro/.local/share"
 fi
 
+# A prefix given with a trailing slash, as tab completion writes it, and removed without one.
+user_install "$work/home-slash" --prefix "$work/home-slash/app/"
+bash "$work/home-slash/app/uninstall.sh" --user --prefix "$work/home-slash/app" > "$work/out" 2> "$work/err" || status=$?
+check "an uninstall removes the launcher link of an install whose prefix ended in a slash" \
+	"$status $(ls -A "$HOME/.local/bin")" "0 "
+user_install "$work/home-slash2" --prefix "$work/home-slash2/app"
+bash "$work/home-slash2/app/uninstall.sh" --user --prefix "$work/home-slash2/app/" > "$work/out" 2> "$work/err" || status=$?
+check "an uninstall given a prefix with a trailing slash removes the launcher link" \
+	"$status $(ls -A "$HOME/.local/bin")" "0 "
+
 # A stand-in update-mime-database that, like the real one, complains about a missing packages folder.
 mkdir "$work/mime"
 printf '#!/bin/sh\n[ -d "$1/packages" ] || { echo "Directory '"'"'$1/packages'"'"' does not exist!" >&2; exit 1; }\n' \

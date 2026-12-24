@@ -66,6 +66,11 @@ else
 	fi
 fi
 
+# A trailing slash would put a double slash into the launcher link, which uninstall.sh compares as a string.
+while [ "${#prefix}" -gt 1 ] && [ "${prefix%/}" != "$prefix" ]; do
+	prefix=${prefix%/}
+done
+
 # A minimal system can be missing libraries Electron links against, and the
 # loader's own error names a path inside the install rather than what to fetch.
 # ldd names the libraries themselves, before anything has been copied anywhere.
