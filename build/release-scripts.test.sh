@@ -546,9 +546,9 @@ other_home="$work/other-home"
 mkdir "$work/links" "$work/sudo"
 printf '#!/bin/sh\necho "other:x:1:1::%s:/bin/sh"\n' "$other_home" > "$work/sudo/getent"
 chmod +x "$work/sudo/getent"
-for dir in "$sys" "$sys"/{opt,usr,usr/local,home,root,etc,var,bin,lib,tmp} "$work/holder" \
+for dir in "$sys" "$sys"/{opt,usr,usr/local,home,root,etc,var,bin,lib,tmp,usr/share,usr/local/bin} "$work/holder" \
 	"$HOME" "$HOME/.local" "$HOME/.local"/{lib,share,bin} "$other_home" "$other_home/.local/lib"; do
-	mkdir -p "$sys"/{opt,usr/local,home,root,etc,var,bin,lib,tmp} "$HOME/.local"/{lib,share,bin} "$other_home/.local/lib"
+	mkdir -p "$sys"/{opt,usr/local/bin,usr/share,home,root,etc,var,bin,lib,tmp} "$HOME/.local"/{lib,share,bin} "$other_home/.local/lib"
 	# A list there does not make the folder the install's.
 	echo mine > "$dir/keep"
 	printf 'keep\0' > "$dir/.remnants-files"
@@ -574,12 +574,15 @@ done
 for script in install uninstall; do
 	guard=$(sed -n '/^real_path()/,/^}/p' "$tarball_dir/$script.sh")
 	wrong=""
-	for dir in / /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp; do
+	for dir in / /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp \
+		/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib; do
 		for root in "" "$sys"; do
 			(eval "$guard"; real_path "$dir" real; INSTALL_TEST_ROOT="$root" is_shared "$real") || wrong+="$dir "
 		done
 	done
-	(eval "$guard"; is_shared /opt/remnants) && wrong+=/opt/remnants
+	for dir in /opt/remnants /usr/lib/remnants /usr/local/lib/remnants; do
+		(eval "$guard"; is_shared "$dir") && wrong+="$dir "
+	done
 	check "the guard of $script.sh knows the real folders, with and without a test root" "$wrong" ""
 done
 
