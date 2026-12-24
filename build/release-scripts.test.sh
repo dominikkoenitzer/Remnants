@@ -441,6 +441,17 @@ if [ "$(id -u)" != 0 ]; then
 	chmod 755 "$work/home-ro/.local/share"
 fi
 
+# A stand-in update-mime-database that, like the real one, complains about a missing packages folder.
+mkdir "$work/mime"
+printf '#!/bin/sh\n[ -d "$1/packages" ] || { echo "Directory '"'"'$1/packages'"'"' does not exist!" >&2; exit 1; }\n' \
+	> "$work/mime/update-mime-database"
+chmod +x "$work/mime/update-mime-database"
+export HOME="$work/home-empty"
+mkdir "$HOME"
+status=0
+PATH="$work/mime:$PATH" bash "$tarball_dir/uninstall.sh" --user > "$work/out" 2> "$work/err" || status=$?
+check "an uninstall with nothing installed finishes without an error" "$status $(cat "$work/err")" "0 "
+
 export HOME=$real_home
 
 exit "$failed"

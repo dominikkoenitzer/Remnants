@@ -82,7 +82,7 @@ rm -f \
 rm -rf "$prefix"
 
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$sharedir/applications" || true
-command -v update-mime-database >/dev/null && update-mime-database "$sharedir/mime" || true
+command -v update-mime-database >/dev/null && [ -d "$sharedir/mime/packages" ] && update-mime-database "$sharedir/mime" || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf "$sharedir/icons/hicolor" || true
 
 echo "$NAME removed. Your settings in ~/.$APP were kept."
