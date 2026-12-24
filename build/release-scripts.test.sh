@@ -460,6 +460,10 @@ mkdir "$work/mime"
 printf '#!/bin/sh\n[ -d "$1/packages" ] || { echo "Directory '"'"'$1/packages'"'"' does not exist!" >&2; exit 1; }\n' \
 	> "$work/mime/update-mime-database"
 chmod +x "$work/mime/update-mime-database"
+# And one for gtk-update-icon-cache, which complains about a missing icon folder the same way.
+printf '#!/bin/sh\nfor dir; do :; done\n[ -d "$dir" ] || { echo "gtk-update-icon-cache: Failed to open file $dir/.icon-theme.cache : No such file or directory" >&2; exit 1; }\n' \
+	> "$work/mime/gtk-update-icon-cache"
+chmod +x "$work/mime/gtk-update-icon-cache"
 export HOME="$work/home-empty"
 mkdir "$HOME"
 status=0
