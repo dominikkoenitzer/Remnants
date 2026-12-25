@@ -104,7 +104,6 @@ export class IssueReporterOverlay {
 	private similarIssuesContainer!: HTMLElement;
 	private similarIssuesRequest = 0;
 	private extensionDataRequest = 0;
-	private similarIssuesHandle: ReturnType<typeof setTimeout> | undefined;
 	private typeButtonGroup!: HTMLElement;
 	private typeError!: HTMLElement;
 	private descriptionTextarea!: HTMLTextAreaElement;
@@ -631,7 +630,7 @@ export class IssueReporterOverlay {
 			if (this.currentStep === WizardStep.Review) {
 				this.updateReviewDetails();
 			}
-			this.searchSimilarIssues();
+			this.offerSimilarIssuesSearch();
 		};
 
 		for (const { type, label, icon } of this.getIssueTypeOptions()) {
@@ -682,7 +681,7 @@ export class IssueReporterOverlay {
 			if (this.titleInput.value.trim()) {
 				this.setFieldError(this.titleInput.element, this.titleError, false);
 			}
-			this.searchSimilarIssues();
+			this.offerSimilarIssuesSearch();
 		}));
 		this.titleError = this.createFieldError(titleGroup, localize('titleRequired', "Enter a title to continue."));
 
@@ -712,7 +711,7 @@ export class IssueReporterOverlay {
 				this.setFieldError(this.descriptionTextarea, this.descriptionError, false);
 			}
 			autoGrowTextarea();
-			this.searchSimilarIssues();
+			this.offerSimilarIssuesSearch();
 			this.updateGenerateTitleButtonState();
 		}));
 		this.descriptionError = this.createFieldError(descriptionGroup, localize('descriptionRequired', "Enter a description to continue."));
@@ -804,7 +803,7 @@ export class IssueReporterOverlay {
 		this.updateTitlePlaceholder();
 		this.updateTargetStatus();
 		this.updateDescriptionGuidance();
-		this.searchSimilarIssues();
+		this.offerSimilarIssuesSearch();
 	}
 
 	/**
@@ -930,7 +929,7 @@ export class IssueReporterOverlay {
 
 		if (!extension) {
 			this.updateTargetStatus();
-			this.searchSimilarIssues();
+			this.offerSimilarIssuesSearch();
 			return;
 		}
 
@@ -971,7 +970,7 @@ export class IssueReporterOverlay {
 		}
 
 		this.updateTargetStatus();
-		this.searchSimilarIssues();
+		this.offerSimilarIssuesSearch();
 	}
 
 	private applyExtensionIssueData(extension: IssueReporterExtensionData, issueData: IssueReporterData): void {
@@ -1095,39 +1094,34 @@ export class IssueReporterOverlay {
 		return { owner: match[1], repositoryName: match[2] };
 	}
 
-	private searchSimilarIssues(): void {
+	/** Offers a search for similar issues. Nothing is sent before the person presses the button. */
+	private offerSimilarIssuesSearch(): void {
 		if (this.currentStep !== WizardStep.Review || !this.similarIssuesContainer) {
 			return;
 		}
-		if (this.similarIssuesHandle) {
-			clearTimeout(this.similarIssuesHandle);
-		}
-		this.renderSimilarIssuesMessage(localize('searchingSimilarIssues', "Searching similar issues..."));
-		this.similarIssuesHandle = setTimeout(() => this.doSearchSimilarIssues(), 300);
-	}
-
-	private async doSearchSimilarIssues(): Promise<void> {
+		this.similarIssuesRequest++;
 		const title = this.titleInput.value.trim();
-		const request = ++this.similarIssuesRequest;
-		if (!title || !this.selectedIssueSource) {
-			this.renderSimilarIssuesMessage(localize('similarIssuesNeedsTitle', "Enter a title to search for similar issues."));
+		const searchable = this.selectedIssueSource === IssueSource.Extension || this.selectedIssueSource === IssueSource.Marketplace;
+		const repo = searchable ? this.getIssueTargetRepo() : undefined;
+		this.similarIssuesContainer.parentElement?.classList.toggle('hidden', !title || !repo);
+		if (!title || !repo) {
+			this.similarIssuesDisposables.clear();
+			this.similarIssuesContainer.textContent = '';
 			return;
 		}
 
+		this.resetSimilarIssuesContainer();
+		const button = this.similarIssuesDisposables.add(new Button(this.similarIssuesContainer, { ...defaultButtonStyles, secondary: true }));
+		button.label = localize('searchSimilarIssues', "Search similar issues on GitHub");
+		button.element.classList.add('wizard-similar-search');
+		this.similarIssuesDisposables.add(button.onDidClick(() => this.doSearchSimilarIssues(`${repo.owner}/${repo.repositoryName}`, title)));
+	}
+
+	private async doSearchSimilarIssues(repo: string, title: string): Promise<void> {
+		const request = ++this.similarIssuesRequest;
 		this.renderSimilarIssuesMessage(localize('searchingSimilarIssues', "Searching similar issues..."));
 		try {
-			let results: ISimilarIssue[] = [];
-			if (this.selectedIssueSource === IssueSource.Extension) {
-				const extensionIssueUrl = this.getSelectedExtensionIssueUrl();
-				const repo = extensionIssueUrl && this.parseGitHubUrl(extensionIssueUrl);
-				results = repo ? await this.searchGitHubIssues(`${repo.owner}/${repo.repositoryName}`, title) : [];
-			} else if (this.selectedIssueSource === IssueSource.Marketplace) {
-				const marketplaceIssueUrl = product.reportMarketplaceIssueUrl ?? product.reportIssueUrl;
-				const repo = marketplaceIssueUrl && this.parseGitHubUrl(marketplaceIssueUrl);
-				results = repo ? await this.searchGitHubIssues(`${repo.owner}/${repo.repositoryName}`, title) : [];
-			} else {
-				results = await this.searchVSCodeSimilarIssues(title, this.descriptionTextarea.value.trim());
-			}
+			const results = await this.searchGitHubIssues(repo, title);
 			if (request === this.similarIssuesRequest) {
 				this.renderSimilarIssues(results);
 			}
@@ -1141,32 +1135,11 @@ export class IssueReporterOverlay {
 	private async searchGitHubIssues(repo: string, title: string): Promise<ISimilarIssue[]> {
 		const query = `is:issue repo:${repo} ${title}`;
 		const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}`);
+		if (!response.ok) {
+			throw new Error(`The search answered ${response.status}.`);
+		}
 		const result = await response.json();
 		return Array.isArray(result?.items) ? result.items : [];
-	}
-
-	private async searchVSCodeDuplicates(title: string, body: string): Promise<ISimilarIssue[]> {
-		const response = await fetch('https://vscode-probot.westus.cloudapp.azure.com:7890/duplicate_candidates', {
-			method: 'POST',
-			body: JSON.stringify({ title, body }),
-			headers: new Headers({ 'Content-Type': 'application/json' }),
-		});
-		const result = await response.json();
-		return Array.isArray(result?.candidates) ? result.candidates : [];
-	}
-
-	private async searchVSCodeSimilarIssues(title: string, body: string): Promise<ISimilarIssue[]> {
-		try {
-			const duplicates = await this.searchVSCodeDuplicates(title, body);
-			if (duplicates.length) {
-				return duplicates;
-			}
-		} catch {
-			// Fall back to GitHub search below.
-		}
-
-		const repo = this.getIssueTargetRepo();
-		return repo ? this.searchGitHubIssues(`${repo.owner}/${repo.repositoryName}`, title) : [];
 	}
 
 	private renderSimilarIssuesMessage(message: string): void {
@@ -1366,7 +1339,7 @@ export class IssueReporterOverlay {
 			this.descriptionTextarea.focus();
 		} else if (step === WizardStep.Review) {
 			this.updateReviewDetails();
-			this.searchSimilarIssues();
+			this.offerSimilarIssuesSearch();
 			this.wizardPanel.focus();
 		} else {
 			// Attachments: focus the panel so keyboard shortcuts work
@@ -1451,7 +1424,7 @@ export class IssueReporterOverlay {
 		const similarSection = append(details as HTMLElement, $('div.review-section.wizard-review-similar-section'));
 		this.similarIssuesContainer = append(similarSection, $('div.wizard-similar-issues'));
 		this.similarIssuesContainer.setAttribute('aria-live', 'polite');
-		this.renderSimilarIssuesMessage(localize('searchingSimilarIssues', "Searching similar issues..."));
+		this.offerSimilarIssuesSearch();
 
 		const sourceSection = append(details as HTMLElement, $('div.review-section'));
 		const sourceLabel = append(sourceSection, $('div.review-label'));
@@ -2609,9 +2582,6 @@ ${rows.map(row => row.map(value => this.escapeMarkdownTableCell(value ?? '')).jo
 	dispose(): void {
 		if (this.recordingElapsedTimer !== undefined) {
 			getWindow(this.container).clearInterval(this.recordingElapsedTimer);
-		}
-		if (this.similarIssuesHandle !== undefined) {
-			clearTimeout(this.similarIssuesHandle);
 		}
 		this.similarIssuesRequest++;
 		this.reviewRenderDisposables.dispose();

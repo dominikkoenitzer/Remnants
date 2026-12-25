@@ -10,9 +10,8 @@ import { Delayer, RunOnceScheduler } from '../../../../base/common/async.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { groupBy } from '../../../../base/common/collections.js';
-import { debounce } from '../../../../base/common/decorators.js';
 import { CancellationError } from '../../../../base/common/errors.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { isLinuxSnap, isMacintosh } from '../../../../base/common/platform.js';
 import { IProductConfiguration } from '../../../../base/common/product.js';
@@ -74,6 +73,8 @@ export class BaseIssueReporterService extends Disposable {
 	private createAction: Action;
 	private previewAction: Action;
 	private privateAction: Action;
+	private readonly searchSimilarButton = this._register(new MutableDisposable<DisposableStore>());
+	private similarIssuesRequest = 0;
 
 	constructor(
 		public disableExtensions: boolean,
@@ -534,6 +535,7 @@ export class BaseIssueReporterService extends Disposable {
 			}
 
 			this.addEventListener('extension-selector', 'change', async (e: Event) => {
+				this.clearSearchResults();
 				this.clearExtensionData();
 				const selectedExtensionId = (<HTMLInputElement>e.target).value;
 				this.selectedExtension = selectedExtensionId;
@@ -695,13 +697,6 @@ export class BaseIssueReporterService extends Disposable {
 		this.addEventListener('description', 'input', (e: Event) => {
 			const issueDescription = (<HTMLInputElement>e.target).value;
 			this.issueReporterModel.update({ issueDescription });
-
-			// Only search for extension issues on title change
-			if (this.issueReporterModel.fileOnExtension() === false) {
-				// eslint-disable-next-line no-restricted-syntax
-				const title = (<HTMLInputElement>this.getElementById('issue-title')).value;
-				this.searchVSCodeIssues(title, issueDescription);
-			}
 		});
 
 		this.addEventListener('issue-title', 'input', _ => {
@@ -851,54 +846,34 @@ export class BaseIssueReporterService extends Disposable {
 		return selectedExtension && selectedExtension.bugsUrl;
 	}
 
-	public searchVSCodeIssues(title: string, issueDescription?: string): void {
-		if (title) {
-			this.searchDuplicates(title, issueDescription);
-		} else {
-			this.clearSearchResults();
-		}
-	}
-
+	/** Offers a search for similar issues. Nothing is sent before the person presses the button. */
 	public searchIssues(title: string, fileOnExtension: boolean | undefined, fileOnMarketplace: boolean | undefined): void {
-		if (fileOnExtension) {
-			return this.searchExtensionIssues(title);
-		}
-
-		if (fileOnMarketplace) {
-			return this.searchMarketplaceIssues(title);
-		}
-
-		const description = this.issueReporterModel.getData().issueDescription;
-		this.searchVSCodeIssues(title, description);
-	}
-
-	private searchExtensionIssues(title: string): void {
-		const url = this.getExtensionGitHubUrl();
-		if (title) {
-			const matches = /^https?:\/\/github\.com\/(.*)/.exec(url);
-			if (matches && matches.length) {
-				const repo = matches[1];
-				return this.searchGitHub(repo, title);
-			}
-
-			// If the extension has no repository, display empty search results
-			if (this.issueReporterModel.getData().selectedExtension) {
-				this.clearSearchResults();
-				return this.displaySearchResults([]);
-
-			}
-		}
-
 		this.clearSearchResults();
+
+		let repo: string | undefined;
+		if (fileOnExtension) {
+			repo = /^https?:\/\/github\.com\/(.*)/.exec(this.getExtensionGitHubUrl())?.[1];
+		} else if (fileOnMarketplace && this.product.reportMarketplaceIssueUrl) {
+			const gitHubInfo = this.parseGitHubUrl(this.product.reportMarketplaceIssueUrl);
+			repo = gitHubInfo && `${gitHubInfo.owner}/${gitHubInfo.repositoryName}`;
+		}
+
+		if (title && repo) {
+			this.showSearchSimilarButton(repo, title);
+		}
 	}
 
-	private searchMarketplaceIssues(title: string): void {
-		if (title) {
-			const gitHubInfo = this.parseGitHubUrl(this.product.reportMarketplaceIssueUrl!);
-			if (gitHubInfo) {
-				return this.searchGitHub(`${gitHubInfo.owner}/${gitHubInfo.repositoryName}`, title);
-			}
-		}
+	private showSearchSimilarButton(repo: string, title: string): void {
+		// eslint-disable-next-line no-restricted-syntax
+		const similarIssues = this.getElementById('similar-issues')!;
+		const disposables = this.searchSimilarButton.value = new DisposableStore();
+		const button = disposables.add(new Button(similarIssues, unthemedButtonStyles));
+		button.label = localize('searchSimilarIssues', "Search similar issues on GitHub");
+		button.element.classList.add('search-similar-issues');
+		disposables.add(button.onDidClick(() => {
+			button.enabled = false;
+			this.searchGitHub(repo, title);
+		}));
 	}
 
 	public async close(): Promise<void> {
@@ -908,65 +883,42 @@ export class BaseIssueReporterService extends Disposable {
 	public clearSearchResults(): void {
 		// eslint-disable-next-line no-restricted-syntax
 		const similarIssues = this.getElementById('similar-issues')!;
+		this.similarIssuesRequest++;
+		this.searchSimilarButton.clear();
 		similarIssues.innerText = '';
 		this.numberOfSearchResultsDisplayed = 0;
 	}
 
-	@debounce(300)
-	private searchGitHub(repo: string, title: string): void {
-		const query = `is:issue+repo:${repo}+${title}`;
-		// eslint-disable-next-line no-restricted-syntax
-		const similarIssues = this.getElementById('similar-issues')!;
+	private async searchGitHub(repo: string, title: string): Promise<void> {
+		const query = `is:issue+repo:${repo}+${encodeURIComponent(title)}`;
+		const request = this.similarIssuesRequest;
 
-		fetch(`https://api.github.com/search/issues?q=${query}`).then((response) => {
-			response.json().then(result => {
-				similarIssues.innerText = '';
-				if (result && result.items) {
-					this.displaySearchResults(result.items);
-				}
-			}).catch(_ => {
-				console.warn('Timeout or query limit exceeded');
-			});
-		}).catch(_ => {
-			console.warn('Error fetching GitHub issues');
-		});
-	}
+		let results: SearchResult[] | undefined;
+		try {
+			const response = await fetch(`https://api.github.com/search/issues?q=${query}`);
+			results = response.ok ? (await response.json())?.items : undefined;
+		} catch {
+			// reported below
+		}
 
-	@debounce(300)
-	private searchDuplicates(title: string, body?: string): void {
-		const url = 'https://vscode-probot.westus.cloudapp.azure.com:7890/duplicate_candidates';
-		const init = {
-			method: 'POST',
-			body: JSON.stringify({
-				title,
-				body
-			}),
-			headers: new Headers({
-				'Content-Type': 'application/json'
-			})
-		};
-
-		fetch(url, init).then((response) => {
-			response.json().then(result => {
-				this.clearSearchResults();
-
-				if (result && result.candidates) {
-					this.displaySearchResults(result.candidates);
-				} else {
-					throw new Error('Unexpected response, no candidates property');
-				}
-			}).catch(_ => {
-				// Ignore
-			});
-		}).catch(_ => {
-			// Ignore
-		});
+		if (request !== this.similarIssuesRequest) {
+			return; // the title or the source changed in the meantime
+		}
+		this.clearSearchResults();
+		if (Array.isArray(results)) {
+			this.displaySearchResults(results);
+		} else {
+			// eslint-disable-next-line no-restricted-syntax
+			this.getElementById('similar-issues')!.textContent = localize('similarIssuesSearchFailed', "Unable to search for similar issues.");
+		}
 	}
 
 	private displaySearchResults(results: SearchResult[]) {
 		// eslint-disable-next-line no-restricted-syntax
 		const similarIssues = this.getElementById('similar-issues')!;
-		if (results.length) {
+		if (!results.length) {
+			similarIssues.textContent = localize('noSimilarIssues', "No similar issues found.");
+		} else {
 			const issues = $('div.issues-container');
 			const issuesText = $('div.list-title');
 			issuesText.textContent = localize('similarIssues', "Similar issues");
@@ -1497,7 +1449,7 @@ export class BaseIssueReporterService extends Disposable {
 		this.validateSelectedExtension();
 		// eslint-disable-next-line no-restricted-syntax
 		const title = (<HTMLInputElement>this.getElementById('issue-title')).value;
-		this.searchExtensionIssues(title);
+		this.searchIssues(title, true, false);
 
 		this.updateButtonStates();
 		this.renderBlocks();

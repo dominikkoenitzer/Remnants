@@ -5,8 +5,8 @@
 #   sudo /opt/@@APPNAME@@/uninstall.sh          system-wide install
 #   ~/.local/lib/@@APPNAME@@/uninstall.sh --user
 #
-# Your settings, keybindings and extensions live in ~/.@@APPNAME@@ and are left
-# alone; delete that directory too if you want a clean slate.
+# Your settings and profiles live in ~/.config/@@NAME_SHORT@@, your extensions in
+# ~/.@@APPNAME@@. Both are left alone; delete them too if you want a clean slate.
 set -euo pipefail
 
 APP="@@APPNAME@@"
@@ -242,4 +242,4 @@ command -v update-desktop-database >/dev/null && update-desktop-database -q "$sh
 command -v update-mime-database >/dev/null && [ -d "$sharedir/mime/packages" ] && update-mime-database "$sharedir/mime" || true
 command -v gtk-update-icon-cache >/dev/null && [ -d "$sharedir/icons/hicolor" ] && gtk-update-icon-cache -qtf "$sharedir/icons/hicolor" || true
 
-echo "$NAME removed. Your settings in ~/.$APP were kept."
+echo "$NAME removed. Your settings in ~/.config/@@NAME_SHORT@@ and your extensions in ~/.$APP were kept."

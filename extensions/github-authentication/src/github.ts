@@ -202,7 +202,7 @@ export class GitHubAuthenticationProvider implements vscode.AuthenticationProvid
 		ghesUri?: vscode.Uri
 	) {
 		const { aiKey } = context.extension.packageJSON as { name: string; version: string; aiKey: string };
-		this._telemetryReporter = new ExperimentationTelemetry(context, new TelemetryReporter(aiKey));
+		this._telemetryReporter = new ExperimentationTelemetry(new TelemetryReporter(aiKey));
 
 		const type = ghesUri ? AuthProviderType.githubEnterprise : AuthProviderType.github;
 

@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { IChannel } from '../../../../base/parts/ipc/common/ipc.js';
-import { ILocalExtension, IGalleryExtension, IExtensionGalleryService, InstallOperation, InstallOptions, ExtensionManagementError, ExtensionManagementErrorCode, EXTENSION_INSTALL_CLIENT_TARGET_PLATFORM_CONTEXT, IAllowedExtensionsService, VerifyExtensionSignatureConfigKey } from '../../../../platform/extensionManagement/common/extensionManagement.js';
+import { ILocalExtension, IGalleryExtension, IExtensionGalleryService, InstallOperation, InstallOptions, InstallExtensionInfo, InstallExtensionResult, ExtensionManagementError, ExtensionManagementErrorCode, EXTENSION_INSTALL_CLIENT_TARGET_PLATFORM_CONTEXT, IAllowedExtensionsService, VerifyExtensionSignatureConfigKey } from '../../../../platform/extensionManagement/common/extensionManagement.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ExtensionType, IExtensionManifest } from '../../../../platform/extensions/common/extensions.js';
 import { areSameExtensions } from '../../../../platform/extensionManagement/common/extensionManagementUtil.js';
@@ -54,12 +54,24 @@ export class NativeRemoteExtensionManagementService extends RemoteExtensionManag
 
 	override async installFromGallery(extension: IGalleryExtension, installOptions: InstallOptions = {}): Promise<ILocalExtension> {
 		if (isUndefined(installOptions.donotVerifySignature)) {
-			const value = this.configurationService.getValue(VerifyExtensionSignatureConfigKey);
-			installOptions.donotVerifySignature = isBoolean(value) ? !value : undefined;
+			installOptions.donotVerifySignature = this.donotVerifySignature();
 		}
 		const local = await this.doInstallFromGallery(extension, installOptions);
 		await this.installUIDependenciesAndPackedExtensions(local);
 		return local;
+	}
+
+	// The remote reads its own settings, so each entry carries the choice made here.
+	override async installGalleryExtensions(extensions: InstallExtensionInfo[]): Promise<InstallExtensionResult[]> {
+		return super.installGalleryExtensions(extensions.map(({ extension, options }) => ({
+			extension,
+			options: { ...options, donotVerifySignature: options?.donotVerifySignature ?? this.donotVerifySignature() }
+		})));
+	}
+
+	private donotVerifySignature(): boolean {
+		const value = this.configurationService.getValue(VerifyExtensionSignatureConfigKey);
+		return isBoolean(value) ? !value : true;
 	}
 
 	private async doInstallFromGallery(extension: IGalleryExtension, installOptions: InstallOptions): Promise<ILocalExtension> {

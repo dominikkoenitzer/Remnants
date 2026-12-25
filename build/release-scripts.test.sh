@@ -839,7 +839,7 @@ check "files the install did not put there stay" "$status $(find "$app" -mindept
 	"0 bin,bin/my notes,my folder,"
 check "and the uninstall says how many and where" "$(sed -n '/^Left in/,/^Remnants/p' "$work/out" | sort)" \
 	"$(printf '%s\n' "Left in $app, because the install did not put them there: 2" "  $app/bin/my\\ notes" "  $app/my\\ folder" \
-		"Remnants removed. Your settings in ~/.remnants were kept." | sort)"
+		"Remnants removed. Your settings in ~/.config/Remnants and your extensions in ~/.remnants were kept." | sort)"
 
 mkdir -p "$work/home-bin/app/bin"
 user_install "$work/home-bin" --prefix "$work/home-bin/app"
