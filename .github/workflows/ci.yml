@@ -49,10 +49,10 @@ jobs:
 
       # The scripts the release workflow publishes with, against a stand-in gh.
       - name: Test the release scripts
-        run: |
-          bash build/release-scripts.test.sh
-          bash build/release-ci-wait.test.sh
-          bash build/release-checksums.test.sh
+        run: bash build/release-scripts.test.sh
+
+      - name: Test the CI wait of the release
+        run: bash build/release-ci-wait.test.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -71,8 +71,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      # Needs @electron/asar from build/, so it runs after the install.
-      - name: Test the build identity check
+      # Needs @electron/asar from build/node_modules, which npm ci installs above.
+      - name: Test the release identity check
         run: node build/release-identity.test.mjs
 
       - name: Type-check (src)

@@ -77,7 +77,9 @@ something broken, ships under the next patch version. A draft is different:
 platform is a separate job, a failure on one still ships the others - the `publish`
 job runs on `always()` and takes whatever artifacts exist. A partial set of a new
 version is held back as a draft; fix the broken platform and re-run the workflow
-with **platforms** set to just that one, and that run publishes it.
+with **platforms** set to just that one, and that run publishes it. When a run stops
+because `SHA256SUMS` would have no line for a file on the release, run it again with
+**platforms** set to `all`: two runs of one platform each would block each other.
 
 ### Pins that must stay
 
@@ -135,7 +137,7 @@ bash build/darwin/package-dmg.sh arm64 "$version" dist   # after the zip, which 
 
 # Unversioned copies, Arch package + checksums, once every asset is in dist/
 bash build/stable-names.sh "$version" dist
-bash build/linux/render-pkgbuild.sh "$version" dist
+bash build/linux/render-pkgbuild.sh "$version" dist   # with only one Linux tarball, needs gh signed in (below)
 ( cd dist && sha256sum -- * > SHA256SUMS )
 ```
 
@@ -185,6 +187,10 @@ gh release create "v$version" dist/* \
   mentioning only the platforms the release actually has. The publish job feeds it
   the release's own asset list, so re-running one platform never drops the others
   from the notes or from `SHA256SUMS`.
+- **`build/describe-release.sh`** writes those notes and `SHA256SUMS` to the
+  release. It reads the asset list, this run's checksums and the release's own
+  `SHA256SUMS` first, and writes nothing when one of them cannot be read or the
+  asset list is empty.
 - **`build/release-assets.sh`** lists every file a complete release carries.
   `build/publish-release.sh` only creates the draft or uploads to it.
 - **`build/finalize-release.sh`** publishes the draft: only when every asset of

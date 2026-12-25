@@ -1,4 +1,9 @@
-// The build identity check in release.yml must fail on an AI package packed into node_modules.asar.
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+// The build identity check in release.yml: a clean app gives 0, an AI package in any place gives 1 and "is bundled".
 //   node build/release-identity.test.mjs
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,8 +13,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const require = createRequire(join(repo, 'build', 'package.json'));
-const asar = require('@electron/asar');
+const require = createRequire(join(repo, 'package.json'));
+// The same lookup as the step, which runs from the root of the repository.
+const asar = require('./build/node_modules/@electron/asar');
 
 const workflow = readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8');
 const step = workflow.slice(workflow.indexOf('- name: Verify the build identity'));
@@ -19,36 +25,48 @@ if (!match) {
 	process.exit(1);
 }
 const script = match[1];
+const gone = '@anthropic-ai/sdk';
 
 const tmp = mkdtempSync(join(tmpdir(), 'identity-'));
-try {
-	const app = join(tmp, 'app');
-	const modules = join(tmp, 'modules');
+let failed = false;
+
+// A clean app in a folder of its own, with spoil called on it to add one bad package; returns the app folder.
+async function app(name, spoil) {
+	const dir = join(tmp, name);
+	const modules = join(dir, 'modules');
+	const app = join(dir, 'app');
+	mkdirSync(join(modules, 'lib'), { recursive: true });
 	mkdirSync(app);
-	mkdirSync(join(modules, '@anthropic-ai', 'sdk'), { recursive: true });
-	writeFileSync(join(modules, '@anthropic-ai', 'sdk', 'package.json'), '{"name":"@anthropic-ai/sdk"}');
+	writeFileSync(join(modules, 'lib', 'package.json'), '{"name":"lib"}');
 	writeFileSync(join(app, 'product.json'), JSON.stringify({ extensionsGallery: { serviceUrl: 'https://open-vsx.org/vscode/gallery' }, enableTelemetry: false }));
+	spoil?.(modules, app);
 	await asar.createPackage(modules, join(app, 'node_modules.asar'));
+	return app;
+}
+const plant = (folder) => {
+	mkdirSync(join(folder, gone), { recursive: true });
+	writeFileSync(join(folder, gone, 'package.json'), JSON.stringify({ name: gone }));
+};
 
-	const check = () => spawnSync(process.execPath, ['-e', script, app], { cwd: repo, encoding: 'utf8' });
-	const packed = check();
-	if (packed.status === 0 || !packed.stderr.includes('@anthropic-ai/sdk is bundled')) {
-		console.error(`FAIL: the check did not name @anthropic-ai/sdk inside node_modules.asar: ${packed.stderr}`);
-		process.exit(1);
+// Runs the step's script the way the step does, from the root of the repository.
+function check(what, app, status, stderr) {
+	const run = spawnSync(process.execPath, ['-e', script, app], { cwd: repo, encoding: 'utf8' });
+	const err = run.stderr.trim();
+	if (run.status === status && err === stderr) {
+		console.log(`OK: ${what}`);
+		return;
 	}
-	console.log('OK: a packed AI package fails the build identity check');
+	failed = true;
+	console.error(`FAIL: ${what}\n  expected: exit ${status}, stderr ${JSON.stringify(stderr)}\n  got:      exit ${run.status}, stderr ${JSON.stringify(err)}`);
+}
 
-	// Without one it passes, so a check that cannot run at all does not look like one that works.
-	const clean = join(tmp, 'clean');
-	mkdirSync(join(clean, 'other'), { recursive: true });
-	writeFileSync(join(clean, 'other', 'package.json'), '{"name":"other"}');
-	await asar.createPackage(clean, join(app, 'node_modules.asar'));
-	const passed = check();
-	if (passed.status !== 0) {
-		console.error(`FAIL: the check stopped a build without an AI package: ${passed.stderr}`);
-		process.exit(1);
-	}
-	console.log('OK: a build without one passes');
+try {
+	const bundled = `Identity check failed: ${gone} is bundled`;
+	check('a clean app passes', await app('clean'), 0, '');
+	check('a package inside node_modules.asar fails', await app('archive', (modules) => plant(modules)), 1, bundled);
+	check('a package in node_modules beside the archive fails', await app('beside', (_, app) => plant(join(app, 'node_modules'))), 1, bundled);
+	check('a package in node_modules.asar.unpacked fails', await app('unpacked', (_, app) => plant(join(app, 'node_modules.asar.unpacked'))), 1, bundled);
 } finally {
 	rmSync(tmp, { recursive: true, force: true });
 }
+process.exit(failed ? 1 : 0);

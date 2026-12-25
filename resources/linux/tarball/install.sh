@@ -74,7 +74,7 @@ real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
 is_shared() {
 	local home dir shared homes
 	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
-	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib)
+	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/sbin /usr/local/share /var/lib)
 	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
 	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
 		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
@@ -201,9 +201,10 @@ mv -f "$list.new" "$list"
 # tar rather than cp so symlinks and the executable bits survive. It copies the
 # names collected above and no others. cd rather than -C, where tar can read a
 # backslash in the folder's name as an escape.
+# --no-same-owner: under sudo the files belong to root, not to the owner the archive records.
 printf '%s\0' . "${files[@]/#/./}" |
 	(cd "$here" && tar -cf - --null --no-recursion -T -) |
-	(cd "$prefix" && tar -xf -)
+	(cd "$prefix" && tar -xf - --no-same-owner)
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
 
 # Exec splits on spaces, so the path is quoted and escaped as the desktop entry spec asks.
