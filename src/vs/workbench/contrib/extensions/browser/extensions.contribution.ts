@@ -327,8 +327,8 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration)
 			},
 			[VerifyExtensionSignatureConfigKey]: {
 				type: 'boolean',
-				description: localize('extensions.verifySignature', "When enabled, extensions are verified to be signed before getting installed."),
-				default: true,
+				description: localize('extensions.verifySignature', "When enabled, extensions that carry a signature are refused, because {0} has no checker for signatures. When disabled, they are installed without this check.", product.nameLong),
+				default: false,
 				scope: ConfigurationScope.APPLICATION,
 				included: isNative
 			},
