@@ -999,24 +999,24 @@
                 "enumDescriptions": [
                     {
                         "key": "telemetry.telemetryLevel.default",
-                        "value": "Sends usage data, errors, and crash reports."
+                        "value": "For extensions that read this setting: usage data, errors and crash reports."
                     },
                     {
                         "key": "telemetry.telemetryLevel.error",
-                        "value": "Sends general error telemetry and crash reports."
+                        "value": "For extensions that read this setting: errors and crash reports."
                     },
                     {
                         "key": "telemetry.telemetryLevel.crash",
-                        "value": "Sends OS level crash reports."
+                        "value": "For extensions that read this setting: crash reports."
                     },
                     {
                         "key": "telemetry.telemetryLevel.off",
-                        "value": "Disables all product telemetry."
+                        "value": "For extensions that read this setting: nothing."
                     }
                 ]
             },
             "type": "string",
-            "default": "all",
+            "default": "off",
             "enum": [
                 "all",
                 "error",
