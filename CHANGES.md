@@ -81,6 +81,15 @@ Microsoft Marketplace, which the Code - OSS licence does not cover.
 - **Visual identity**: the Remnants shard icon, themes, product branding, and
   Windows installer artwork.
 - **Default settings**: a minimal, quieter default configuration.
+- **Issue reporter**: the search for similar issues no longer runs while typing
+  and no longer sends anything to Microsoft. For an extension it is a button that
+  sends the title to GitHub's search; for Remnants itself there is none.
+- **Extension signatures**: `extensions.verifySignature` is off, because the
+  checker (`@vscode/vsce-sign`) is not part of this build and every signed
+  extension was refused without it. With the setting on they still are.
+- **Telemetry setting**: `telemetry.telemetryLevel` is `off` and says that it only
+  tells extensions what they may send. The GitHub sign-in no longer contains an
+  experiment client.
 - **Repository automation**: upstream's `.github` replaced with a small CI
   workflow and release workflow; test fixtures excluded from secret scanning.
 

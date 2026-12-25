@@ -71,6 +71,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+      - name: Test what the README promises
+        run: node build/remnants-promises.test.mjs
+
       # Needs @electron/asar from build/node_modules, which npm ci installs above.
       - name: Test the release identity check
         run: node build/release-identity.test.mjs
@@ -140,4 +143,4 @@ jobs:
       - name: Test the release notice
         run: |
           npm run transpile-client
-          npm run test-node -- --run src/vs/workbench/contrib/remnants/test/common/remnantsReleaseNotice.test.ts --run src/vs/workbench/test/common/remnantsDownload.test.ts
+          npm run test-node -- --run src/vs/workbench/contrib/remnants/test/common/remnantsReleaseNotice.test.ts --run src/vs/workbench/test/common/remnantsDownload.test.ts --run src/vs/platform/extensionManagement/test/node/extensionSignatureDefault.test.ts --run src/vs/platform/telemetry/test/common/telemetryDefault.test.ts
