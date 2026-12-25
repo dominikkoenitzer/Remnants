@@ -88,8 +88,9 @@ Microsoft Marketplace, which the Code - OSS licence does not cover.
   checker (`@vscode/vsce-sign`) is not part of this build and every signed
   extension was refused without it. With the setting on they still are.
 - **Telemetry setting**: `telemetry.telemetryLevel` is `off` and says that only
-  extensions which read it themselves follow it. The GitHub sign-in no longer contains an
-  experiment client.
+  extensions which read it themselves follow it. The GitHub sign-in and the TypeScript
+  extension no longer contain an experiment client. The hint to try TypeScript 7,
+  which only that experiment could show, went with it.
 - **Repository automation**: upstream's `.github` replaced with a small CI
   workflow and release workflow; test fixtures excluded from secret scanning.
 

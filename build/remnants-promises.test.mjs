@@ -46,9 +46,11 @@ const telemetry = block(read('src/vs/platform/telemetry/common/telemetryService.
 check('the telemetry setting is off by default', telemetry.includes(`'default': TelemetryConfiguration.OFF`) ? '' : /'default': [\w.]+/.exec(telemetry)?.[0] ?? 'no default');
 check('no choice says that the product sends data', /"Sends /.exec(telemetry)?.[0]);
 
-const signIn = 'extensions/github-authentication/';
-const clients = [...sources(`${signIn}src`), join(repo, signIn, 'package.json'), join(repo, signIn, 'package-lock.json')].filter(path => /tas-client/.test(readFileSync(path, 'utf8')));
-check('the GitHub sign-in has no experiment client', clients.join(', '));
+for (const [name, folder] of [['the GitHub sign-in', 'github-authentication'], ['the TypeScript extension', 'typescript-language-features']]) {
+	const extension = join('extensions', folder);
+	const clients = [...sources(join(extension, 'src')), join(repo, extension, 'package.json'), join(repo, extension, 'package-lock.json')].filter(path => /tas-client/.test(readFileSync(path, 'utf8')));
+	check(`${name} has no experiment client`, clients.join(', '));
+}
 
 const shown = read('build/win32/code.iss').split('\n').filter(line => /MsgBox\(|^\s*Description:|SuppressibleMsgBox/.test(line) && !line.trim().startsWith('//'));
 check('the Windows installer shows no other product', shown.filter(line => /VS Code|visualstudio\.com/.test(line)).join(' ').trim());
