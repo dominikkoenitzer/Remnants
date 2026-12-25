@@ -78,8 +78,9 @@ platform is a separate job, a failure on one still ships the others - the `publi
 job runs on `always()` and takes whatever artifacts exist. A partial set of a new
 version is held back as a draft; fix the broken platform and re-run the workflow
 with **platforms** set to just that one, and that run publishes it. When a run stops
-because `SHA256SUMS` would have no line for a file on the release, run it again with
-**platforms** set to `all`: two runs of one platform each would block each other.
+because `SHA256SUMS` would have no line for a file on the release, or is older than one
+that run did not build, run it again with **platforms** set to `all`: two runs of one
+platform each would block each other.
 
 ### Pins that must stay
 

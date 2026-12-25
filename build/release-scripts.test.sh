@@ -15,7 +15,7 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stand-in gh. $GH_STATE is none, draft, published or broken; $GH_ASSETS lists the
-# release's assets; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
+# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
 # release, empty for none or broken; $GH_SUMS is the release's SHA256SUMS, if
 # it has one; $GH_STATE signedout is a gh without a token; $GH_CUT is fault, empty,
 # cut or line for a download that goes wrong; every call is appended to $GH_LOG,
@@ -80,7 +80,8 @@ if [ "$1 $2" = "release view" ]; then
 	fi
 	case "$*" in
 	*isDraft*) if [ "$GH_STATE" = "draft" ]; then echo true; else echo false; fi ;;
-	*assets*) cat "$GH_ASSETS" ;;
+	*updatedAt*) awk '{ print ($2 ? $2 : "2026-01-01T00:00:00Z") " " $1 }' "$GH_ASSETS" ;;
+	*assets*) cut -d' ' -f1 "$GH_ASSETS" ;;
 	*body*) echo "$GH_NOTES" ;;
 	esac
 fi
@@ -160,6 +161,11 @@ setup published "${mac_only[@]}"
 printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
 publish
 check "a run over a published release stops and uploads nothing" "$status $(calls)" "1 "
+
+setup broken "${mac_only[@]}"
+publish
+check "a release that cannot be read stops the run before a second draft is made" \
+	"$status $(calls) $(grep -c 'HTTP 502' "$work/out")" "1  1"
 
 # finalize-release.sh: the draft goes public last, and takes "latest" only from
 # an older release.
@@ -471,6 +477,14 @@ printf '%s\n' "$older  Remnants-linux-x64-1.0.0.tar.gz" "$older  Remnants-darwin
 describe
 check "a SHA256SUMS on the release without a line for one of its files stops and names it" \
 	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'no line for' "$work/err") $(grep -c 'no line for Remnants-win32-x64-1.0.0.zip, which is on the release' "$work/err")" "1   1 1"
+
+# An earlier run put a new Windows file on the draft and was stopped before it wrote SHA256SUMS.
+described
+printf '%s\n' "SHA256SUMS 2026-01-01T10:00:00Z" "Remnants-win32-x64-1.0.0.zip 2026-01-01T11:00:00Z" \
+	"Remnants-linux-x64.tar.gz 2026-01-01T12:00:00Z" "Remnants-linux-x64-1.0.0.tar.gz 2026-01-01T12:00:00Z" > "$GH_ASSETS"
+describe
+check "a file newer than SHA256SUMS that this run did not build stops and is named" \
+	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'is newer than' "$work/err") $(grep -c '^Remnants-win32-x64-1.0.0.zip on the release v1.0.0 is newer than its SHA256SUMS' "$work/err")" "1   1 1"
 
 # release-notes.sh documents exactly the files release-assets.sh names.
 printf '%s\n' "${everything[@]}" > "$work/list"
@@ -1010,6 +1024,21 @@ user_install "$HOME"
 check "an install does not write its list through a link" \
 	"$status $(cat "$work/linked" | tr '\0' ' ') $(find "$app" -name '.remnants-files*' -printf '%P %y') $(cksum < "$app/.remnants-files")" \
 	"0 mine .remnants-files f $before"
+
+# Nor its menu entry.
+mkdir -p "$work/home-menu/.local/share/applications"
+echo mine > "$work/home-menu/mine"
+ln -s "$work/home-menu/mine" "$work/home-menu/.local/share/applications/remnants.desktop"
+user_install "$work/home-menu"
+check "an install does not write its menu entry through a link" \
+	"$status $(cat "$HOME/mine") $(grep -c '^\[Desktop Entry\]' "$HOME/.local/share/applications/remnants.desktop")" "0 mine 1"
+
+# A program of the user's own under the launcher's name.
+mkdir -p "$work/home-own/.local/bin"
+echo mine > "$work/home-own/.local/bin/remnants"
+user_install "$work/home-own"
+check "an install stops at a file of the user's under the launcher's name" \
+	"$status $(cat "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 mine "
 
 # The same over an install made before the list existed.
 user_install "$work/home-before"

@@ -168,6 +168,12 @@ if [ -z "$unlisted" ]; then
 	done
 fi
 
+# The launcher is a link, so a file or folder under its name is somebody else's.
+if [ -e "$bindir/$APP" ] && [ ! -L "$bindir/$APP" ]; then
+	echo "$bindir/$APP is there already and is not a link to $NAME, so nothing was installed. Move it away first." >&2
+	exit 1
+fi
+
 echo "Installing $NAME $VERSION into $prefix"
 
 # Every target folder is made and checked first, so one it cannot write stops the install before anything is copied.
@@ -223,6 +229,8 @@ retarget() {
 	done <"$1"
 }
 
+# Written anew, not through a link that leads to another file.
+rm -f "$sharedir/applications/$APP.desktop" "$sharedir/applications/$APP-url-handler.desktop"
 retarget "$here/share/applications/$APP.desktop" >"$sharedir/applications/$APP.desktop"
 retarget "$here/share/applications/$APP-url-handler.desktop" >"$sharedir/applications/$APP-url-handler.desktop"
 chmod 644 "$sharedir/applications/$APP.desktop" "$sharedir/applications/$APP-url-handler.desktop"

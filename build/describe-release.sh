@@ -13,8 +13,8 @@
 #
 # Everything is read before anything is written: when the asset list, this
 # run's checksums or the release's SHA256SUMS cannot be read, the list names
-# no asset, or the new SHA256SUMS would have no line for a file on the release,
-# the release keeps the notes and SHA256SUMS it had.
+# no asset, or the new SHA256SUMS would have no line for a file on the release
+# or an outdated one, the release keeps the notes and SHA256SUMS it had.
 set -euo pipefail
 
 version=${1:?usage: describe-release.sh <version> <dist>}
@@ -30,9 +30,9 @@ prev=$(mktemp)
 sums=$(mktemp)
 trap 'rm -f "$listed" "$assets" "$notes" "$new" "$prev" "$sums"' EXIT
 
-gh release view "$tag" --json assets --jq '.assets[].name' > "$listed"
+gh release view "$tag" --json assets --jq '.assets[] | .updatedAt + " " + .name' > "$listed"
 # grep exits 1 when it keeps no line; an empty list is stopped just below.
-{ grep -v '^SHA256SUMS$' "$listed" || true; } | sort > "$assets"
+{ cut -d' ' -f2- "$listed" | grep -v '^SHA256SUMS$' || true; } | sort > "$assets"
 cat "$assets"
 # The publish step has just uploaded this run's files, so an empty list is a bad
 # read, and notes and SHA256SUMS built from it would name no download.
@@ -44,8 +44,18 @@ fi
 (cd "$dist" && sha256sum -- *) | { grep -v ' SHA256SUMS$' || true; } > "$new"
 # A release without SHA256SUMS yet starts from this run's sums. One that has it
 # must be read, or the platforms this run did not rebuild drop out of the file.
-if grep -qxF SHA256SUMS "$listed"; then
+written=$(awk '$2 == "SHA256SUMS" { print $1 }' "$listed")
+if [ -n "$written" ]; then
 	gh release download "$tag" -p SHA256SUMS -O "$prev" --clobber
+	# A run stopped after its uploads leaves files newer than SHA256SUMS, whose old lines no longer fit them.
+	newer=$(awk -v written="$written" 'FILENAME==ARGV[1] { built[$2]; next } !($2 in built) && $1 > written { print $2 }' "$new" "$listed")
+	if [ -n "$newer" ]; then
+		while IFS= read -r name; do
+			echo "$name on the release $tag is newer than its SHA256SUMS, so the checksum there may be of another file." >&2
+		done <<< "$newer"
+		echo "Its notes and SHA256SUMS stay as they are. Run the release again with platforms=all." >&2
+		exit 1
+	fi
 fi
 # Entries from this run win, older ones survive for assets it did not
 # rebuild, and entries for assets that are no longer on the release are
