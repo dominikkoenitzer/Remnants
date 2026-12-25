@@ -35,12 +35,14 @@ check('no report form knows the server that took typed text', found.join(', '));
 const form = 'src/vs/workbench/contrib/issue/browser/';
 const calls = [read(`${form}baseIssueReporterService.ts`), read(`${form}issueReporterOverlay.ts`)].map(text => text.match(/\bfetch\(/g)?.length ?? 0);
 // The classic form also sends the finished report when the person is signed in to GitHub.
-check('the report forms have no request besides the search button and the submit', calls.join() === '2,1' ? '' : `found ${calls.join(' and ')}`);
+check('the two report forms hold no fetch besides the search button and the submit', calls.join() === '2,1' ? '' : `found ${calls.join(' and ')}`);
 
 const signature = block(read('src/vs/workbench/contrib/extensions/browser/extensions.contribution.ts'), '[VerifyExtensionSignatureConfigKey]: {', '},');
 const checker = '@vscode/vsce-sign' in JSON.parse(read('package.json')).dependencies;
 check('signatures are asked for only when the checker ships', signature.includes(`default: ${checker}`) ? '' : `checker ships: ${checker}, setting: ${/default: \w+/.exec(signature)?.[0]}`);
 check('the same where the setting is not registered', read('src/vs/platform/extensionManagement/node/extensionManagementService.ts').includes(`isBoolean(value) ? value : ${checker};`) ? '' : 'extensionManagementService.ts says otherwise');
+
+check('a choice about the signature that came along is kept apart from none', read('src/vs/platform/extensionManagement/node/extensionManagementService.ts').includes('!options.donotVerifySignature') ? 'extensionManagementService.ts takes both for the same' : '');
 
 const telemetry = block(read('src/vs/platform/telemetry/common/telemetryService.ts'), '[TELEMETRY_SETTING_ID]: {', `'policy'`);
 check('the telemetry setting is off by default', telemetry.includes(`'default': TelemetryConfiguration.OFF`) ? '' : /'default': [\w.]+/.exec(telemetry)?.[0] ?? 'no default');
