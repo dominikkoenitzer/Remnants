@@ -11,7 +11,7 @@ import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { groupBy } from '../../../../base/common/collections.js';
 import { CancellationError } from '../../../../base/common/errors.js';
-import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { isLinuxSnap, isMacintosh } from '../../../../base/common/platform.js';
 import { IProductConfiguration } from '../../../../base/common/product.js';
@@ -73,7 +73,7 @@ export class BaseIssueReporterService extends Disposable {
 	private createAction: Action;
 	private previewAction: Action;
 	private privateAction: Action;
-	private readonly searchSimilarButton = this._register(new MutableDisposable<Button>());
+	private readonly searchSimilarButton = this._register(new MutableDisposable<DisposableStore>());
 	private similarIssuesRequest = 0;
 
 	constructor(
@@ -535,6 +535,7 @@ export class BaseIssueReporterService extends Disposable {
 			}
 
 			this.addEventListener('extension-selector', 'change', async (e: Event) => {
+				this.clearSearchResults();
 				this.clearExtensionData();
 				const selectedExtensionId = (<HTMLInputElement>e.target).value;
 				this.selectedExtension = selectedExtensionId;
@@ -865,14 +866,14 @@ export class BaseIssueReporterService extends Disposable {
 	private showSearchSimilarButton(repo: string, title: string): void {
 		// eslint-disable-next-line no-restricted-syntax
 		const similarIssues = this.getElementById('similar-issues')!;
-		const button = new Button(similarIssues, unthemedButtonStyles);
+		const disposables = this.searchSimilarButton.value = new DisposableStore();
+		const button = disposables.add(new Button(similarIssues, unthemedButtonStyles));
 		button.label = localize('searchSimilarIssues', "Search similar issues on GitHub");
 		button.element.classList.add('search-similar-issues');
-		this.searchSimilarButton.value = button;
-		button.onDidClick(() => {
+		disposables.add(button.onDidClick(() => {
 			button.enabled = false;
 			this.searchGitHub(repo, title);
-		});
+		}));
 	}
 
 	public async close(): Promise<void> {
@@ -888,30 +889,27 @@ export class BaseIssueReporterService extends Disposable {
 		this.numberOfSearchResultsDisplayed = 0;
 	}
 
-	private searchGitHub(repo: string, title: string): void {
+	private async searchGitHub(repo: string, title: string): Promise<void> {
 		const query = `is:issue+repo:${repo}+${encodeURIComponent(title)}`;
 		const request = this.similarIssuesRequest;
 
-		fetch(`https://api.github.com/search/issues?q=${query}`).then((response) => {
-			response.json().then(result => {
-				if (request !== this.similarIssuesRequest) {
-					return; // the title or the source changed in the meantime
-				}
-				this.clearSearchResults();
-				this.displaySearchResults(result?.items ?? []);
-			}).catch(_ => {
-				console.warn('Timeout or query limit exceeded');
-				this.allowSearchAgain(request);
-			});
-		}).catch(_ => {
-			console.warn('Error fetching GitHub issues');
-			this.allowSearchAgain(request);
-		});
-	}
+		let results: SearchResult[] | undefined;
+		try {
+			const response = await fetch(`https://api.github.com/search/issues?q=${query}`);
+			results = response.ok ? (await response.json())?.items : undefined;
+		} catch {
+			// reported below
+		}
 
-	private allowSearchAgain(request: number): void {
-		if (request === this.similarIssuesRequest && this.searchSimilarButton.value) {
-			this.searchSimilarButton.value.enabled = true;
+		if (request !== this.similarIssuesRequest) {
+			return; // the title or the source changed in the meantime
+		}
+		this.clearSearchResults();
+		if (Array.isArray(results)) {
+			this.displaySearchResults(results);
+		} else {
+			// eslint-disable-next-line no-restricted-syntax
+			this.getElementById('similar-issues')!.textContent = localize('similarIssuesSearchFailed', "Unable to search for similar issues.");
 		}
 	}
 

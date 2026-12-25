@@ -1135,6 +1135,9 @@ export class IssueReporterOverlay {
 	private async searchGitHubIssues(repo: string, title: string): Promise<ISimilarIssue[]> {
 		const query = `is:issue repo:${repo} ${title}`;
 		const response = await fetch(`https://api.github.com/search/issues?q=${encodeURIComponent(query)}`);
+		if (!response.ok) {
+			throw new Error(`The search answered ${response.status}.`);
+		}
 		const result = await response.json();
 		return Array.isArray(result?.items) ? result.items : [];
 	}

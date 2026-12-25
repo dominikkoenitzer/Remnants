@@ -273,7 +273,7 @@ export class TelemetryService implements ITelemetryService {
 }
 
 function getTelemetryLevelSettingDescription(): string {
-	return localize('telemetry.telemetryLevelMd', "{0} sends no telemetry itself, whatever is chosen here. This setting tells extensions what they may send; not every extension follows it.", product.nameLong);
+	return localize('telemetry.telemetryLevelMd', "{0} sends no telemetry and tells extensions to send none, whatever is chosen here. Some extensions read this setting themselves and follow it.", product.nameLong);
 }
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
@@ -287,10 +287,10 @@ configurationRegistry.registerConfiguration({
 			'type': 'string',
 			'enum': [TelemetryConfiguration.ON, TelemetryConfiguration.ERROR, TelemetryConfiguration.CRASH, TelemetryConfiguration.OFF],
 			'enumDescriptions': [
-				localize('telemetry.telemetryLevel.default', "Extensions may send usage data, errors and crash reports."),
-				localize('telemetry.telemetryLevel.error', "Extensions may send errors and crash reports."),
-				localize('telemetry.telemetryLevel.crash', "Extensions may send crash reports."),
-				localize('telemetry.telemetryLevel.off', "Extensions are asked to send nothing.")
+				localize('telemetry.telemetryLevel.default', "For extensions that read this setting: usage data, errors and crash reports."),
+				localize('telemetry.telemetryLevel.error', "For extensions that read this setting: errors and crash reports."),
+				localize('telemetry.telemetryLevel.crash', "For extensions that read this setting: crash reports."),
+				localize('telemetry.telemetryLevel.off', "For extensions that read this setting: nothing.")
 			],
 			'markdownDescription': getTelemetryLevelSettingDescription(),
 			'default': TelemetryConfiguration.OFF,
@@ -309,19 +309,19 @@ configurationRegistry.registerConfiguration({
 					enumDescriptions: [
 						{
 							key: 'telemetry.telemetryLevel.default',
-							value: localize('telemetry.telemetryLevel.default', "Extensions may send usage data, errors and crash reports."),
+							value: localize('telemetry.telemetryLevel.default', "For extensions that read this setting: usage data, errors and crash reports."),
 						},
 						{
 							key: 'telemetry.telemetryLevel.error',
-							value: localize('telemetry.telemetryLevel.error', "Extensions may send errors and crash reports."),
+							value: localize('telemetry.telemetryLevel.error', "For extensions that read this setting: errors and crash reports."),
 						},
 						{
 							key: 'telemetry.telemetryLevel.crash',
-							value: localize('telemetry.telemetryLevel.crash', "Extensions may send crash reports."),
+							value: localize('telemetry.telemetryLevel.crash', "For extensions that read this setting: crash reports."),
 						},
 						{
 							key: 'telemetry.telemetryLevel.off',
-							value: localize('telemetry.telemetryLevel.off', "Extensions are asked to send nothing."),
+							value: localize('telemetry.telemetryLevel.off', "For extensions that read this setting: nothing."),
 						}
 					]
 				}

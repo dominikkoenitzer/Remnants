@@ -85,7 +85,7 @@ suite('IssueReporterPrivacyTests', () => {
 				false,
 				aReport(),
 				{ type: 'Linux', arch: 'x64', release: '1' },
-				{ nameShort: 'Remnants', version: '1.0.0', reportIssueUrl: 'https://remnants.example.com/issues/new', ...productPart } as IProductConfiguration,
+				{ nameShort: 'Remnants', version: '1.0.0', reportIssueUrl: 'https://github.com/example/remnants/issues/new', ...productPart } as IProductConfiguration,
 				{ document: formDocument } as unknown as Window,
 				false,
 				new class extends mock<IIssueFormService>() {
@@ -170,8 +170,20 @@ suite('IssueReporterPrivacyTests', () => {
 			searchButton()!.click();
 			set('issue-title', 'another title', 'input');
 			answer(new Response(JSON.stringify({ items: [{ html_url: 'https://github.com/example/tools/issues/1', title: 'Known issue' }] })));
-			await timeout(0);
+			await timeout(SEARCH_PAUSE);
 			assert.ok(!similarText().includes('Known issue'));
+		});
+
+		test('a refused search says so', async () => {
+			fetchStub.callsFake(async () => new Response('{"message":"made-up limit"}', { status: 403 }));
+			const { set, searchButton, similarText } = createForm();
+			set('issue-source', 'extension', 'change');
+			set('extension-selector', extension.id, 'change');
+			await timeout(0);
+			set('issue-title', 'made-up title', 'input');
+			searchButton()!.click();
+			await timeout(SEARCH_PAUSE);
+			assert.strictEqual(similarText(), 'Unable to search for similar issues.');
 		});
 
 		test('submitting opens the report page and sends nothing else', async () => {
@@ -181,7 +193,9 @@ suite('IssueReporterPrivacyTests', () => {
 			set('description', 'a made-up description that is long enough', 'input');
 			assert.strictEqual(await form.createIssue(false), true);
 			assert.deepStrictEqual({ requests: requests(), opened: opened.length }, { requests: [], opened: 1 });
-			assert.ok(opened[0].startsWith('https://remnants.example.com/issues/new?title=made-up%20title&body='));
+			const address = new URL(opened[0]);
+			assert.strictEqual(address.origin + address.pathname, 'https://github.com/example/remnants/issues/new');
+			assert.strictEqual(address.searchParams.get('title'), 'made-up title');
 		});
 	});
 
@@ -225,7 +239,7 @@ suite('IssueReporterPrivacyTests', () => {
 			await timeout(SEARCH_PAUSE);
 			assert.deepStrictEqual(requests(), []);
 			find('.wizard-similar-search')!.click();
-			await timeout(0);
+			await timeout(SEARCH_PAUSE);
 			assert.deepStrictEqual(requests(), ['https://api.github.com/search/issues?q=' + encodeURIComponent('is:issue repo:example/tools made-up title')]);
 			assert.strictEqual(fetchStub.firstCall.args[1], undefined);
 			assert.strictEqual(find('.wizard-similar-link')!.textContent, 'Known issue');
