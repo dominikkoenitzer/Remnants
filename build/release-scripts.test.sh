@@ -15,15 +15,21 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stand-in gh. $GH_STATE is none, draft, published or broken; $GH_ASSETS lists the
-# release's assets; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
+# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
 # release, empty for none or broken; $GH_SUMS is the release's SHA256SUMS, if
 # it has one; $GH_STATE signedout is a gh without a token; $GH_CUT is fault, empty,
-# cut or line for a download that goes wrong; every call is appended to $GH_LOG.
+# cut or line for a download that goes wrong; every call is appended to $GH_LOG,
+# and the notes a release edit sends are kept in $GH_LOG.notes.
 echo "$*" >> "$GH_LOG"
 if [ "$GH_STATE" = "signedout" ]; then
 	printf '%s\n' "To get started with GitHub CLI, please run:  gh auth login" "Alternatively, set the GH_TOKEN environment variable." >&2
 	exit 4
 fi
+prev=""
+for arg in "$@"; do
+	if [ "$prev" = "--notes-file" ]; then cp "$arg" "$GH_LOG.notes"; fi
+	prev=$arg
+done
 if [ "$1 $2" = "release download" ]; then
 	if [ "$GH_STATE" = "none" ]; then
 		echo "release not found" >&2
@@ -74,13 +80,22 @@ if [ "$1 $2" = "release view" ]; then
 	fi
 	case "$*" in
 	*isDraft*) if [ "$GH_STATE" = "draft" ]; then echo true; else echo false; fi ;;
-	*assets*) cat "$GH_ASSETS" ;;
+	*updatedAt*) awk '{ print ($2 ? $2 : "2026-01-01T00:00:00Z") " " $1 }' "$GH_ASSETS" ;;
+	*assets*) cut -d' ' -f1 "$GH_ASSETS" ;;
 	*body*) echo "$GH_NOTES" ;;
 	esac
 fi
 exit 0
 EOF
 chmod +x "$work/bin/gh"
+# Git Bash marks every file binary ("hash *name"); the release runs on Linux,
+# where text mode ("hash  name") is the default.
+real_sum=$(command -v sha256sum)
+cat > "$work/bin/sha256sum" <<EOF
+#!/usr/bin/env bash
+exec "$real_sum" --text "\$@"
+EOF
+chmod +x "$work/bin/sha256sum"
 export PATH="$work/bin:$PATH" GH_LOG="$work/gh.log" GH_ASSETS="$work/assets"
 
 failed=0
@@ -100,7 +115,7 @@ setup() {
 	GH_STATE=$1
 	export GH_STATE GH_NOTES="Publishing." GH_LATEST=""
 	shift
-	rm -rf "$work/dist" "$GH_LOG"
+	rm -rf "$work/dist" "$GH_LOG" "$GH_LOG.notes"
 	: > "$GH_ASSETS"
 	: > "$GH_LOG"
 	mkdir "$work/dist"
@@ -146,6 +161,11 @@ setup published "${mac_only[@]}"
 printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
 publish
 check "a run over a published release stops and uploads nothing" "$status $(calls)" "1 "
+
+setup broken "${mac_only[@]}"
+publish
+check "a release that cannot be read stops the run before a second draft is made" \
+	"$status $(calls) $(grep -c 'HTTP 502' "$work/out")" "1  1"
 
 # finalize-release.sh: the draft goes public last, and takes "latest" only from
 # an older release.
@@ -229,10 +249,36 @@ finish false
 check "a published release is left alone" "$status $(calls)" "0 "
 
 # release.yml: draft first, then notes and checksums, publishing last.
-steps=$(grep -oE 'build/publish-release\.sh|release edit "\$tag" --notes-file|release upload "\$tag" SHA256SUMS|build/finalize-release\.sh' \
+steps=$(grep -oE 'build/(publish|describe|finalize)-release\.sh' \
 	"$build/../.github/workflows/release.yml" | tr '\n' ';')
 check "the workflow publishes after the notes and SHA256SUMS" "$steps" \
-	'build/publish-release.sh;release edit "$tag" --notes-file;release upload "$tag" SHA256SUMS;build/finalize-release.sh;'
+	'build/publish-release.sh;build/describe-release.sh;build/finalize-release.sh;'
+
+# ci.yml: the tests of the release workflow run, and a change to release.yml starts them.
+ci_yml="$build/../.github/workflows/ci.yml"
+check "ci.yml runs the CI wait test" "$(grep -cxE ' +run: bash build/release-ci-wait\.test\.sh' "$ci_yml" || true)" 1
+check "ci.yml runs the identity test after npm ci in the same job" \
+	"$(awk '/^  [A-Za-z0-9_-]+:$/ { job = $1; installed = 0 } /^ +run: npm ci$/ { installed = 1 }
+		/^ +run: node build\/release-identity\.test\.mjs$/ { print job, (installed ? "after" : "before") }' "$ci_yml")" "typecheck: after"
+# A paths-ignore glob as an anchored regex: ** spans folders, * does not, ? + and [] mean what they mean in a regex.
+glob_re() { sed -E 's/[.()|^$]/\\&/g; s#\*\*/#\x01#g; s#\*\*#\x02#g; s#\*#[^/]*#g; s#\x01#(.*/)?#g; s#\x02#.*#g; s#.*#^&$#' <<< "$1"; }
+ignored=""
+globs=0
+for event in push pull_request; do
+	while read -r glob; do
+		globs=$((globs + 1))
+		# A ! pattern takes a path back in, so it ignores nothing.
+		case $glob in '!'*) continue ;; esac
+		for file in .github/workflows/release.yml build/release-ci-wait.test.sh build/release-identity.test.mjs; do
+			if grep -qE "$(glob_re "$glob")" <<< "$file"; then ignored+="$event:$file "; fi
+		done
+	done < <(sed -n "/^  $event:/,/^  [a-z_]*:/p" "$ci_yml" | sed -n '/paths-ignore:/,/^    [a-z]/p' | sed -nE 's/^ +- +["'"'"']?([^"'"'"']*)["'"'"']?$/\1/p')
+done
+check "a change to release.yml or its tests is not ignored by CI" "$globs $ignored" "10 "
+check "the paths-ignore globs read as expected" \
+	"$(for f in README.md a/b.md site/x/y.js x.mdx docs/a.txt doc/a.txt; do grep -qE "$(glob_re '**/*.md')|$(glob_re 'site/**')|$(glob_re 'docs?/*.txt')" <<< "$f" && echo -n "$f "; done)" \
+	"README.md a/b.md site/x/y.js docs/a.txt doc/a.txt "
+check "ci.yml has no paths filter that would need release.yml listed" "$(grep -cE '^    paths:' "$ci_yml" || true)" 0
 
 # check-release-version.sh: no run over a published version, no suffix.
 version_check() {
@@ -317,9 +363,13 @@ check "a run without Linux writes no PKGBUILD over the release's one" "$status $
 # Anything else stops, or the release's PKGBUILD would lose that architecture.
 no_arm="0 arch=('x86_64');sha256sums_x86_64=('$empty');"
 setup draft Remnants-linux-x64-1.0.0.tar.gz
-echo Remnants-linux-arm64-1.0.0.tar.gz > "$GH_ASSETS"
 render
 check "a PKGBUILD for a release without SHA256SUMS covers what this run built" "$status $(pkgbuild)" "$no_arm"
+setup draft Remnants-linux-x64-1.0.0.tar.gz
+echo Remnants-linux-arm64-1.0.0.tar.gz > "$GH_ASSETS"
+render
+check "a one-architecture run over a release with the other tarball but no SHA256SUMS stops" "$status $(pkgbuild) $(cat "$work/out")" \
+	"1 none The release v1.0.0 has Remnants-linux-arm64-1.0.0.tar.gz but no SHA256SUMS to take its checksum from. Run the release again with platforms=all."
 
 partial_run() {
 	setup draft "$1"
@@ -336,10 +386,105 @@ no sign-in|signedout||Could not read the release v1.0.0: To get started with Git
 a network fault in the download|draft|fault|Could not download SHA256SUMS of the release v1.0.0: HTTP 502: Bad Gateway
 an empty SHA256SUMS|draft|empty|SHA256SUMS of the release v1.0.0 came back empty or cut off.
 a SHA256SUMS cut off in a line|draft|cut|SHA256SUMS of the release v1.0.0 came back empty or cut off.
-a SHA256SUMS cut off after a line|draft|line|SHA256SUMS of the release v1.0.0 has no line for Remnants-linux-arm64-1.0.0.tar.gz, which is on the release.
+a SHA256SUMS cut off after a line|draft|line|SHA256SUMS of the release v1.0.0 has no line for Remnants-linux-arm64-1.0.0.tar.gz, which is on the release. Run the Linux build again.
 EOF
 partial_run Remnants-darwin-arm64-1.0.0.dmg broken ""
 check "a run without Linux does not ask for the release" "$status $(pkgbuild) $(cat "$GH_LOG")" "0 none "
+
+# describe-release.sh: notes and SHA256SUMS describe the release as it stands, and
+# nothing is written to it when the asset list or the checksums cannot be read.
+describe() {
+	status=0
+	(cd "$work" && bash "$build/describe-release.sh" 1.0.0 "$work/dist") > "$work/out" 2> "$work/err" || status=$?
+}
+writes() { grep -E "^release (edit|upload)" "$GH_LOG" | sed -E "s|--notes-file [^ ]+|--notes-file|" | tr '\n' ';' || true; }
+# A draft with Linux from this run and Windows from an earlier one, whose
+# SHA256SUMS still lists a file that is no longer on it.
+described() {
+	setup draft Remnants-linux-x64-1.0.0.tar.gz Remnants-linux-x64.tar.gz
+	printf '%s\n' SHA256SUMS Remnants-win32-x64-1.0.0.zip Remnants-linux-x64.tar.gz Remnants-linux-x64-1.0.0.tar.gz > "$GH_ASSETS"
+	printf '%s\n' "$older  Remnants-linux-x64-1.0.0.tar.gz" "$older  Remnants-win32-x64-1.0.0.zip" \
+		"$older  Remnants-darwin-x64-0.9.9.dmg" > "$work/sums"
+	export GH_SUMS="$work/sums"
+	rm -f "$work/SHA256SUMS"
+}
+printf '%s\n' Remnants-linux-x64-1.0.0.tar.gz Remnants-linux-x64.tar.gz Remnants-win32-x64-1.0.0.zip > "$work/listed"
+sums=$(printf '%s\n' "$empty  Remnants-linux-x64-1.0.0.tar.gz" "$empty  Remnants-linux-x64.tar.gz" \
+	"$older  Remnants-win32-x64-1.0.0.zip")
+{
+	cat "$work/listed"
+	bash "$build/release-notes.sh" 1.0.0 "$work/listed"
+	echo "$sums"
+} > "$work/printed"
+
+described
+describe
+check "notes and SHA256SUMS are written to the release" "$status $(writes)" \
+	"0 release edit v1.0.0 --notes-file;release upload v1.0.0 SHA256SUMS --clobber;"
+check "the notes cover the assets on the release" "$(cat "$GH_LOG.notes" 2> /dev/null)" \
+	"$(bash "$build/release-notes.sh" 1.0.0 "$work/listed")"
+check "SHA256SUMS takes this run's sums and keeps older ones still on the release" \
+	"$(cat "$work/SHA256SUMS" 2> /dev/null)" "$sums"
+check "the asset list, the notes and SHA256SUMS are printed" "$(cat "$work/out")" "$(cat "$work/printed")"
+
+described
+export GH_STATE=broken
+describe
+check "a failed asset listing stops before the notes or SHA256SUMS are written" "$status $(writes)" "1 "
+
+described
+: > "$GH_ASSETS"
+describe
+check "an asset listing that names no asset stops before the notes or SHA256SUMS are written" \
+	"$status $(writes)" "1 "
+
+described
+rm -rf "$work/dist"
+describe
+check "a failed checksum run stops before the notes or SHA256SUMS are written" "$status $(writes)" "1 "
+
+described
+rm -f "$work/sums"
+describe
+check "a SHA256SUMS on the release that cannot be downloaded stops before anything is written" \
+	"$status $(writes)" "1 "
+
+described
+printf '%s\n' Remnants-linux-x64.tar.gz Remnants-linux-x64-1.0.0.tar.gz > "$GH_ASSETS"
+rm -f "$work/sums"
+describe
+check "a release without SHA256SUMS yet gets one from this run's sums" \
+	"$status $(writes) $(tr '\n' ';' < "$work/SHA256SUMS" 2> /dev/null)" \
+	"0 release edit v1.0.0 --notes-file;release upload v1.0.0 SHA256SUMS --clobber; $empty  Remnants-linux-x64-1.0.0.tar.gz;$empty  Remnants-linux-x64.tar.gz;"
+
+described
+printf '%s\n' Remnants-win32-x64-1.0.0.zip Remnants-linux-x64.tar.gz Remnants-linux-x64-1.0.0.tar.gz > "$GH_ASSETS"
+rm -f "$work/sums"
+describe
+check "a one-platform run on a draft with other files and no SHA256SUMS stops and names them" \
+	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'no line for' "$work/err") $(grep -c 'no line for Remnants-win32-x64-1.0.0.zip, which is on the release' "$work/err")" "1   1 1"
+
+# None of this run's files is in the list yet, so the new SHA256SUMS would be empty.
+described
+echo Remnants-win32-x64-1.0.0.zip > "$GH_ASSETS"
+rm -f "$work/sums"
+describe
+check "a list with only another platform's file and no SHA256SUMS stops and says how to go on" \
+	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'no line for Remnants-win32-x64-1.0.0.zip, which is on the release' "$work/err") $(grep -c 'platforms=all' "$work/err")" "1   1 1"
+
+described
+printf '%s\n' "$older  Remnants-linux-x64-1.0.0.tar.gz" "$older  Remnants-darwin-x64-0.9.9.dmg" > "$work/sums"
+describe
+check "a SHA256SUMS on the release without a line for one of its files stops and names it" \
+	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'no line for' "$work/err") $(grep -c 'no line for Remnants-win32-x64-1.0.0.zip, which is on the release' "$work/err")" "1   1 1"
+
+# An earlier run put a new Windows file on the draft and was stopped before it wrote SHA256SUMS.
+described
+printf '%s\n' "SHA256SUMS 2026-01-01T10:00:00Z" "Remnants-win32-x64-1.0.0.zip 2026-01-01T11:00:00Z" \
+	"Remnants-linux-x64.tar.gz 2026-01-01T12:00:00Z" "Remnants-linux-x64-1.0.0.tar.gz 2026-01-01T12:00:00Z" > "$GH_ASSETS"
+describe
+check "a file newer than SHA256SUMS that this run did not build stops and is named" \
+	"$status $(writes) $(ls "$work/SHA256SUMS" 2> /dev/null) $(grep -c 'is newer than' "$work/err") $(grep -c '^Remnants-win32-x64-1.0.0.zip on the release v1.0.0 is newer than its SHA256SUMS' "$work/err")" "1   1 1"
 
 # release-notes.sh documents exactly the files release-assets.sh names.
 printf '%s\n' "${everything[@]}" > "$work/list"
@@ -448,7 +593,8 @@ check "the scan finds the files outside site/ that the site tests read" "$(if [ 
 check "every file outside site/ that the site tests read starts the site job" "$missing" ""
 
 # package-tarball.sh, install.sh and uninstall.sh, from a stand-in build in a folder with odd characters.
-odd="$work/odd 'q' \"d\" é"
+acute=$'\xc3\xa9' # the letter e with an acute accent; the repository's own check allows ASCII only
+odd="$work/odd 'q' \"d\" $acute"
 mkdir -p "$odd/repo/build/linux" "$odd/repo/resources" "$odd/VSCode-linux-x64/bin"
 cp "$build/linux/package-tarball.sh" "$odd/repo/build/linux/"
 cp "$root/product.json" "$odd/repo/"
@@ -470,10 +616,18 @@ user_install() {
 }
 real_home=$HOME
 
-user_install "$work/home \"a\" b é"
+# The install unpacks without the owner the tarball names, so under sudo the files are root's.
+mkdir "$work/logtar"
+printf '#!/bin/sh\necho "$*" >> "%s"\nexec "%s" "$@"\n' "$work/tar.log" "$(command -v tar)" > "$work/logtar/tar"
+chmod +x "$work/logtar/tar"
+PATH="$work/logtar:$PATH" user_install "$work/home-owner"
+check "the install unpacks without keeping the tarball's owner" \
+	"$status $(grep -c -- '^-xf - --no-same-owner$' "$work/tar.log") $("$HOME/.local/bin/remnants")" "0 1 cli"
+
+user_install "$work/home \"a\" b $acute"
 check "a desktop entry under a home with spaces and quotes runs the installed app" \
 	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
-	"0 Exec=\"$work/home \\\\\"a\\\\\" b é/.local/lib/remnants/remnants\" --ozone-platform-hint=auto %F"
+	"0 Exec=\"$work/home \\\\\"a\\\\\" b $acute/.local/lib/remnants/remnants\" --ozone-platform-hint=auto %F"
 user_install "$work/home-esc" --prefix "$work/home-esc/"'a&b|c\d$e`f%g'
 check "a desktop entry escapes a backslash, dollar, backquote and percent sign in the install path" \
 	"$status $(grep -m1 '^Exec=' "$HOME/.local/share/applications/remnants.desktop")" \
@@ -546,9 +700,9 @@ other_home="$work/other-home"
 mkdir "$work/links" "$work/sudo"
 printf '#!/bin/sh\necho "other:x:1:1::%s:/bin/sh"\n' "$other_home" > "$work/sudo/getent"
 chmod +x "$work/sudo/getent"
-for dir in "$sys" "$sys"/{opt,usr,usr/local,home,root,etc,var,bin,lib,tmp,usr/share,usr/local/bin} "$work/holder" \
+for dir in "$sys" "$sys"/{opt,usr,usr/bin,usr/lib,usr/local,usr/local/bin,usr/local/lib,usr/local/sbin,usr/local/share,usr/share,home,root,etc,var,bin,lib,tmp} "$work/holder" \
 	"$HOME" "$HOME/.local" "$HOME/.local"/{lib,share,bin} "$other_home" "$other_home/.local/lib"; do
-	mkdir -p "$sys"/{opt,usr/local/bin,usr/share,home,root,etc,var,bin,lib,tmp} "$HOME/.local"/{lib,share,bin} "$other_home/.local/lib"
+	mkdir -p "$sys"/{opt,usr/bin,usr/lib,usr/local/bin,usr/local/lib,usr/local/sbin,usr/local/share,usr/share,home,root,etc,var,bin,lib,tmp} "$HOME/.local"/{lib,share,bin} "$other_home/.local/lib"
 	# A list there does not make the folder the install's.
 	echo mine > "$dir/keep"
 	printf 'keep\0' > "$dir/.remnants-files"
@@ -575,12 +729,12 @@ for script in install uninstall; do
 	guard=$(sed -n '/^real_path()/,/^}/p' "$tarball_dir/$script.sh")
 	wrong=""
 	for dir in / /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp \
-		/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib; do
+		/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/sbin /usr/local/share /var/lib; do
 		for root in "" "$sys"; do
 			(eval "$guard"; real_path "$dir" real; INSTALL_TEST_ROOT="$root" is_shared "$real") || wrong+="$dir "
 		done
 	done
-	for dir in /opt/remnants /usr/lib/remnants /usr/local/lib/remnants; do
+	for dir in /opt/remnants /usr/lib/remnants /usr/share/remnants /usr/local/lib/remnants; do
 		(eval "$guard"; is_shared "$dir") && wrong+="$dir "
 	done
 	check "the guard of $script.sh knows the real folders, with and without a test root" "$wrong" ""
@@ -716,7 +870,7 @@ fi
 
 # Lists that point outside the install.
 mkdir "$work/outside-dir"
-for entry in "../../../../outside" "bin/../../../../../outside" ".." "$work/outside" "moved/file" ""; do
+for entry in "../../../../outside" "bin/../../../../../outside" ".." "$work/outside" "moved/file" "" "." "bin/./remnants"; do
 	echo mine | tee "$work/outside" > "$work/outside-dir/file"
 	user_install "$work/home-entry"
 	ln -sfn "$work/outside-dir" "$HOME/.local/lib/remnants/moved"
@@ -870,6 +1024,21 @@ user_install "$HOME"
 check "an install does not write its list through a link" \
 	"$status $(cat "$work/linked" | tr '\0' ' ') $(find "$app" -name '.remnants-files*' -printf '%P %y') $(cksum < "$app/.remnants-files")" \
 	"0 mine .remnants-files f $before"
+
+# Nor its menu entry.
+mkdir -p "$work/home-menu/.local/share/applications"
+echo mine > "$work/home-menu/mine"
+ln -s "$work/home-menu/mine" "$work/home-menu/.local/share/applications/remnants.desktop"
+user_install "$work/home-menu"
+check "an install does not write its menu entry through a link" \
+	"$status $(cat "$HOME/mine") $(grep -c '^\[Desktop Entry\]' "$HOME/.local/share/applications/remnants.desktop")" "0 mine 1"
+
+# A program of the user's own under the launcher's name.
+mkdir -p "$work/home-own/.local/bin"
+echo mine > "$work/home-own/.local/bin/remnants"
+user_install "$work/home-own"
+check "an install stops at a file of the user's under the launcher's name" \
+	"$status $(cat "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 mine "
 
 # The same over an install made before the list existed.
 user_install "$work/home-before"

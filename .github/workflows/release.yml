@@ -358,9 +358,10 @@ jobs:
             if (!gallery.includes("open-vsx.org")) { fail("the extension gallery is not Open VSX, it is " + gallery); }
             if (product.enableTelemetry !== false) { fail("telemetry is not disabled"); }
             if ("defaultChatAgent" in product) { fail("product.json carries a default chat agent"); }
-            // The packages sit inside node_modules.asar, which plain node cannot look into; the reader is a build dependency.
+            // The packages sit inside node_modules.asar, which plain node cannot look into.
             const archive = app + "/node_modules.asar";
             if (!fs.existsSync(archive)) { fail("there is no " + archive); }
+            // Only build/ depends on @electron/asar; the step runs from the root of the checkout.
             const packed = fs.existsSync(archive) ? require("./build/node_modules/@electron/asar").listPackage(archive).map((e) => e.replace(/\\/g, "/")) : [];
             for (const gone of ["@github/copilot", "@github/copilot-sdk", "@vscode/copilot-api", "@anthropic-ai/sdk"]) {
               const inArchive = packed.some((e) => e === "/" + gone || e.startsWith("/" + gone + "/"));
@@ -715,14 +716,13 @@ jobs:
       actions: read
     steps:
       - name: Wait for CI to pass on this commit
-        # bash with pipefail: a failed lookup must stop here, not read as no run or as an older one.
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           # Filtered by event on the server: the timer runs on the same commit would push these out of any fixed limit.
-          run=$(for event in push workflow_dispatch; do gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event "$event" --limit 1 --json databaseId,createdAt --jq '.[]' || exit 1; done | jq -rs 'sort_by(.createdAt) | last | .databaseId // empty')
+          # A query that fails stops the step, or the other event's run would be taken in its place.
+          run=$(set -o pipefail; for event in push workflow_dispatch; do gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event "$event" --limit 1 --json databaseId,createdAt --jq '.[]' || exit 1; done | jq -rs 'sort_by(.createdAt) | last | .databaseId // empty')
           if [ -z "$run" ]; then
             echo "::error::CI never ran on $GITHUB_SHA from main, so nothing is published. A commit that changes only docs or site/ starts no CI run: run CI on main for it first."
             exit 1
@@ -801,43 +801,12 @@ jobs:
 
       # Notes and checksums describe the release as it now stands, not only what
       # this run rebuilt, so a single-platform re-run cannot drop the other
-      # platforms from either file.
+      # platforms from either file. Nothing is written when a read fails.
       - name: Write release notes and checksums
-        # bash with pipefail: a failed gh call must stop the step, not leave an empty list behind.
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.setup.outputs.version }}
-        run: |
-          tag="v$VERSION"
-          listed=$(mktemp)
-          assets=$(mktemp)
-          gh release view "$tag" --json assets --jq '.assets[].name' > "$listed"
-          grep -v '^SHA256SUMS$' "$listed" | sort > "$assets"
-          cat "$assets"
-
-          notes=$(mktemp)
-          bash build/release-notes.sh "$VERSION" "$assets" > "$notes"
-          cat "$notes"
-          gh release edit "$tag" --notes-file "$notes"
-
-          new=$(mktemp)
-          prev=$(mktemp)
-          (cd dist && sha256sum -- *) | grep -v ' SHA256SUMS$' > "$new"
-          # Only a release without SHA256SUMS yet starts from an empty list; a failed download stops here.
-          if grep -qx SHA256SUMS "$listed"; then
-            gh release download "$tag" -p SHA256SUMS -O "$prev" --clobber
-          else
-            : > "$prev"
-          fi
-          # Entries from this run win, older ones survive for assets it did not
-          # rebuild, and entries for assets that are no longer on the release are
-          # dropped.
-          { cat "$new"; awk 'NR==FNR { seen[$2]; next } !($2 in seen)' "$new" "$prev"; } |
-            awk 'NR==FNR { keep[$1]; next } ($2 in keep)' "$assets" - |
-            sort -k2 > SHA256SUMS
-          cat SHA256SUMS
-          gh release upload "$tag" SHA256SUMS --clobber
+        run: bash build/describe-release.sh "$VERSION" dist
 
       # Only now does the draft go public, and only with every platform on it.
       # It becomes the latest release only when its version is above the

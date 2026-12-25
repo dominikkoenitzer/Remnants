@@ -70,7 +70,7 @@ real_path() { IFS= read -r -d '' "$2" < <(realpath -mz -- "$1"); }
 is_shared() {
 	local home dir shared homes
 	shared=(/ /opt /usr /usr/local /home /root /etc /var /bin /lib /tmp)
-	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/share /var/lib)
+	shared+=(/boot /dev /lib64 /media /mnt /proc /run /sbin /srv /sys /usr/bin /usr/lib /usr/lib64 /usr/libexec /usr/sbin /usr/share /usr/local/bin /usr/local/lib /usr/local/sbin /usr/local/share /var/lib)
 	# For the tests: the same folders under another root, on top of the real ones and never instead of them.
 	if [ -n "${INSTALL_TEST_ROOT:-}" ]; then
 		shared+=("${shared[@]/#/$INSTALL_TEST_ROOT}")
@@ -132,7 +132,7 @@ refuse() {
 }
 for entry in "${entries[@]}"; do
 	case "/$entry/" in
-	//* | */../*) refuse "$entry" ;;
+	//* | */../* | */./*) refuse "$entry" ;;
 	esac
 	parent=$entry
 	while [ "$parent" != "${parent%/*}" ]; do

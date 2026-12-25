@@ -73,7 +73,10 @@ for pair in x86_64:x64 aarch64:arm64; do
 		sum=$(awk -v name="$name" '$2 == name { print $1; exit }' "$release_sums")
 		if [ -z "$sum" ]; then
 			if [ -s "$release_sums" ] && grep -qxF "$name" "$release_assets"; then
-				stop "SHA256SUMS of the release v$version has no line for $name, which is on the release."
+				stop "SHA256SUMS of the release v$version has no line for $name, which is on the release. Run the Linux build again."
+			fi
+			if grep -qxF "$name" "$release_assets"; then
+				stop "The release v$version has $name but no SHA256SUMS to take its checksum from. Run the release again with platforms=all."
 			fi
 			continue
 		fi

@@ -19,13 +19,20 @@ commit=${3:?usage: publish-release.sh <version> <distdir> <commit>}
 
 tag="v$version"
 
-if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+
+if is_draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> "$err"); then
 	if [ "$is_draft" != "true" ]; then
 		echo "Release $tag is already published, so its files stay as they are. A fix ships under a new version." >&2
 		exit 1
 	fi
 	echo "Draft release $tag already exists - adding this run's assets."
 	gh release upload "$tag" "$dist"/* --clobber
+elif ! grep -q "release not found" "$err"; then
+	# Creating one now could leave two drafts of the same version.
+	echo "Could not read the release $tag, so nothing was uploaded: $(head -n 1 "$err")" >&2
+	exit 1
 else
 	# finalize-release.sh takes these notes as the sign that the real ones are
 	# still missing.
