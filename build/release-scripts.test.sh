@@ -249,8 +249,8 @@ finish false
 check "a published release is left alone" "$status $(calls)" "0 "
 
 # release.yml: draft first, then notes and checksums, publishing last.
-steps=$(grep -oE 'build/(publish|describe|finalize)-release\.sh' \
-	"$build/../.github/workflows/release.yml" | tr '\n' ';')
+steps=$({ grep -oE 'build/(publish|describe|finalize)-release\.sh' \
+	"$build/../.github/workflows/release.yml" || true; } | tr '\n' ';')
 check "the workflow publishes after the notes and SHA256SUMS" "$steps" \
 	'build/publish-release.sh;build/describe-release.sh;build/finalize-release.sh;'
 
