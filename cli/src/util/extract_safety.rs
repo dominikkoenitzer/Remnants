@@ -107,7 +107,9 @@ pub fn ensure_canonical_within_root(
 
 /// For Unix symlink entries: validates that the symlink target, interpreted
 /// relative to the symlink's parent directory, would not point outside the
-/// extraction root. Absolute targets are rejected outright.
+/// extraction root. Absolute targets are rejected outright, and so is a `..`
+/// after a name: that name may be a link, and the way up from it is then not
+/// the one its text shows.
 #[cfg(unix)]
 pub fn validate_symlink_target(
 	root_canonical: &Path,
@@ -125,7 +127,35 @@ pub fn validate_symlink_target(
 		));
 	}
 
+	let mut named = false;
+	for component in target.components() {
+		match component {
+			Component::Normal(_) => named = true,
+			Component::ParentDir if named => {
+				return Err(wrap(
+					"symlink target goes up from a named folder",
+					format!(
+						"refusing symlink {} -> {}",
+						link_path.display(),
+						target.display()
+					),
+				));
+			}
+			_ => {}
+		}
+	}
+
+	// The folder as it is on disk, since the path to it may lead through a link.
 	let link_parent = link_path.parent().unwrap_or_else(|| Path::new(""));
+	let link_parent = fs::canonicalize(link_parent).map_err(|e| {
+		wrap(
+			e,
+			format!(
+				"could not canonicalize link folder {}",
+				link_parent.display()
+			),
+		)
+	})?;
 	let joined = link_parent.join(target);
 	let normalized = lexically_normalize(&joined).ok_or_else(|| {
 		wrap(
@@ -187,11 +217,28 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn validate_symlink_rejects_escapes() {
-		let root = fs::canonicalize(std::env::temp_dir()).unwrap();
+		let tmp = tempfile::tempdir().unwrap();
+		let root = fs::canonicalize(tmp.path()).unwrap();
+		fs::create_dir_all(root.join("sub/dir")).unwrap();
 		let link = root.join("sub/dir/link");
 		assert!(validate_symlink_target(&root, &link, Path::new("/etc/passwd")).is_err());
 		assert!(validate_symlink_target(&root, &link, Path::new("../../../etc/passwd")).is_err());
 		assert!(validate_symlink_target(&root, &link, Path::new("../sibling")).is_ok());
 		assert!(validate_symlink_target(&root, &link, Path::new("inside/file")).is_ok());
+		assert!(validate_symlink_target(&root, &link, Path::new("./../../top")).is_ok());
+		assert!(validate_symlink_target(&root, &link, Path::new("inside/../file")).is_err());
+	}
+
+	/// The way up is counted from the real folder, not from the name of the link to it.
+	#[cfg(unix)]
+	#[test]
+	fn a_link_placed_through_a_link_is_measured_from_the_real_folder() {
+		let tmp = tempfile::tempdir().unwrap();
+		let root = fs::canonicalize(tmp.path()).unwrap();
+		fs::create_dir_all(root.join("a/b")).unwrap();
+		std::os::unix::fs::symlink("../..", root.join("a/b/top")).unwrap();
+		let link = root.join("a/b/top/link");
+		assert!(validate_symlink_target(&root, &link, Path::new("../outside")).is_err());
+		assert!(validate_symlink_target(&root, &link, Path::new("a/b")).is_ok());
 	}
 }
