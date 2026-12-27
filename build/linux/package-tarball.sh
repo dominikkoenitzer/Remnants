@@ -56,11 +56,13 @@ stage="$stagedir/$dist"
 
 cp -a "$built" "$stage"
 
+# DESKTOP_NAME is the window class; outside a distro package that is the app name, from desktopName in package.json.
 render() {
 	sed -e "s|@@NAME_LONG@@|$name_long|g" \
 		-e "s|@@NAME_SHORT@@|$name_short|g" \
 		-e "s|@@NAME@@|$app|g" \
 		-e "s|@@APPNAME@@|$app|g" \
+		-e "s|@@DESKTOP_NAME@@|$app|g" \
 		-e "s|@@PRODNAME@@|$name_long|g" \
 		-e "s|@@EXEC@@|$launch|g" \
 		-e "s|@@ICON@@|$icon|g" \
