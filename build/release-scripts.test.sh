@@ -249,8 +249,8 @@ finish false
 check "a published release is left alone" "$status $(calls)" "0 "
 
 # release.yml: draft first, then notes and checksums, publishing last.
-steps=$(grep -oE 'build/(publish|describe|finalize)-release\.sh' \
-	"$build/../.github/workflows/release.yml" | tr '\n' ';')
+steps=$({ grep -oE 'build/(publish|describe|finalize)-release\.sh' \
+	"$build/../.github/workflows/release.yml" || true; } | tr '\n' ';')
 check "the workflow publishes after the notes and SHA256SUMS" "$steps" \
 	'build/publish-release.sh;build/describe-release.sh;build/finalize-release.sh;'
 
@@ -293,6 +293,18 @@ check "a one-platform run over a published version stops" "$(version_check 1.0.0
 check "a one-platform run over a draft goes ahead" "$(version_check 1.0.0 linux draft)" pass
 check "a version with a suffix stops" "$(version_check 1.0.0-remnants.1 all none)" stop
 check "an unreadable release stops" "$(version_check 1.0.0 all broken)" stop
+
+# package-tarball.sh: every placeholder is filled. It runs in a copy, because it takes the app from beside the repository.
+mkdir -p "$work/tar/repo/build" "$work/tar/repo/resources" "$work/tar/VSCode-linux-x64" "$work/tar/out"
+cp -R "$build/linux" "$work/tar/repo/build/"
+cp -R "$build/../resources/linux" "$build/../resources/completions" "$work/tar/repo/resources/"
+cp "$build/../product.json" "$work/tar/repo/"
+bash "$work/tar/repo/build/linux/package-tarball.sh" x64 1.0.0 "$work/tar/out" > /dev/null
+tar -xzf "$work/tar/out/Remnants-linux-x64-1.0.0.tar.gz" -C "$work/tar/out"
+left=$(grep -rnoE '@@[A-Z_]+@@' "$work/tar/out/Remnants-linux-x64" | sed "s|$work/tar/out/||" | tr '\n' ' ' || true)
+check "no placeholder is left in the tarball" "$left" ""
+class=$(grep '^StartupWMClass=' "$work/tar/out/Remnants-linux-x64/share/applications/remnants.desktop" || true)
+check "the desktop entry names the class the app sets" "$class" "StartupWMClass=remnants"
 
 # stable-names.sh: one unversioned copy of every versioned asset.
 setup none "${everything[@]}"
@@ -488,9 +500,16 @@ check "a file newer than SHA256SUMS that this run did not build stops and is nam
 
 # release-notes.sh documents exactly the files release-assets.sh names.
 printf '%s\n' "${everything[@]}" > "$work/list"
-noted=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | grep -oE '`[^`]+`' | tr -d '`' |
-	grep -E '^(PKGBUILD|[Rr]emnants[^ /]*\.(exe|zip|dmg|deb|rpm|tar\.gz))$' | sort -u | tr '\n' ' ')
+noted=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | { grep -oE '`[^`]+`' || true; } | tr -d '`' |
+	{ grep -E '^(PKGBUILD|[Rr]emnants[^ /]*\.(exe|zip|dmg|deb|rpm|tar\.gz))$' || true; } | sort -u | tr '\n' ' ')
 check "the release notes name every asset and no other file" "$noted" "$(printf '%s\n' "${everything[@]}" | sort -u | tr '\n' ' ')"
+
+# The asset table in RELEASING.md names what release-assets.sh lists, plus SHA256SUMS.
+# A table it cannot find fails this check rather than stopping the script.
+tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { grep -oE '^\| `[^`]+`' || true; } | tr -d '|` ' |
+	sed -e 's/<version>/1.0.0/' -e 'p;s/<arch>/arm64/' | sed -e 's/<arch>/x64/' | sort -u | tr '\n' ' ')
+check "the RELEASING asset table names every asset and no other file" "$tabled" \
+	"$({ bash "$build/release-assets.sh" 1.0.0; echo SHA256SUMS; } | sort -u | tr '\n' ' ')"
 
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {

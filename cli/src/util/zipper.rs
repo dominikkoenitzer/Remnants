@@ -171,3 +171,81 @@ fn apply_permissions(file: &ZipFile, outpath: &Path) -> Result<(), WrappedError>
 fn apply_permissions(_file: &ZipFile, _outpath: &Path) -> Result<(), WrappedError> {
 	Ok(())
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+	use super::*;
+	use crate::util::io::SilentCopyProgress;
+	use std::io::Write;
+	use zip::write::FileOptions;
+	use zip::ZipWriter;
+
+	enum Entry {
+		File(&'static str, &'static [u8]),
+		Link(&'static str, &'static str),
+	}
+
+	fn unpack(entries: &[Entry]) -> (tempfile::TempDir, bool) {
+		let tmp = tempfile::tempdir().unwrap();
+		fs::write(tmp.path().join("victim"), b"outside").unwrap();
+		let zip_path = tmp.path().join("archive.zip");
+		let mut writer = ZipWriter::new(File::create(&zip_path).unwrap());
+		for entry in entries {
+			match entry {
+				Entry::File(name, contents) => {
+					writer
+						.start_file(*name, FileOptions::default().unix_permissions(0o644))
+						.unwrap();
+					writer.write_all(contents).unwrap();
+				}
+				Entry::Link(name, target) => writer
+					.add_symlink(*name, *target, FileOptions::default())
+					.unwrap(),
+			}
+		}
+		writer.finish().unwrap();
+		let file = File::open(&zip_path).unwrap();
+		let done = unzip_file(file, &tmp.path().join("out"), SilentCopyProgress()).is_ok();
+		(tmp, done)
+	}
+
+	/// `up` is the root itself, so `f` reads as inside and is the file beside the root.
+	#[test]
+	fn a_chain_of_symlinks_overwrites_nothing_outside() {
+		let (tmp, done) = unpack(&[
+			Entry::Link("prefix/x/y/z/up", "../../.."),
+			Entry::Link("prefix/f", "x/y/z/up/../victim"),
+			Entry::File("prefix/./f", b"from the archive"),
+		]);
+		assert_eq!(fs::read(tmp.path().join("victim")).unwrap(), b"outside");
+		assert!(!done, "extraction should refuse the chain");
+		assert!(fs::symlink_metadata(tmp.path().join("out/f")).is_err());
+	}
+
+	#[test]
+	fn a_symlink_placed_through_a_symlink_is_refused() {
+		let (tmp, done) = unpack(&[
+			Entry::Link("prefix/x/y/z/up", "../../.."),
+			Entry::Link("prefix/x/y/z/up/f", "../victim"),
+		]);
+		assert!(!done, "extraction should refuse the link");
+		assert!(fs::symlink_metadata(tmp.path().join("out/f")).is_err());
+	}
+
+	#[test]
+	fn the_symlinks_of_ordinary_archives_are_kept() {
+		let (tmp, done) = unpack(&[
+			Entry::File("prefix/Versions/A/bin/tool", b"tool"),
+			Entry::Link("prefix/Versions/Current", "A"),
+			Entry::Link("prefix/tool", "Versions/Current/bin/tool"),
+			Entry::Link("prefix/m/.bin/tool", "../../Versions/A/bin/tool"),
+		]);
+		assert!(done, "extraction should succeed");
+		for name in ["tool", "m/.bin/tool"] {
+			assert_eq!(
+				fs::read(tmp.path().join("out").join(name)).unwrap(),
+				b"tool"
+			);
+		}
+	}
+}

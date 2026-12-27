@@ -140,7 +140,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Test the release notice
+      - name: Run the unit tests
         run: |
           npm run transpile-client
-          npm run test-node -- --run src/vs/workbench/contrib/remnants/test/common/remnantsReleaseNotice.test.ts --run src/vs/workbench/test/common/remnantsDownload.test.ts --run src/vs/platform/extensionManagement/test/node/extensionSignatureDefault.test.ts --run src/vs/platform/telemetry/test/common/telemetryDefault.test.ts
+          npm run test-node -- --run src/vs/workbench/contrib/remnants/test/common/remnantsReleaseNotice.test.ts --run src/vs/workbench/test/common/remnantsDownload.test.ts --run src/vs/platform/extensionManagement/test/node/extensionSignatureDefault.test.ts --run src/vs/platform/telemetry/test/common/telemetryDefault.test.ts --run src/vs/workbench/contrib/remnants/test/browser/remnantsQuietStart.test.ts

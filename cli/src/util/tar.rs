@@ -122,6 +122,74 @@ where
 				ensure_canonical_within_root(&canonical_root, p)?;
 			}
 
+			// A link entry names a second path, which gets the same check as the entry's own.
+			let kind = entry.header().entry_type();
+			if kind.is_hard_link() || kind.is_symlink() {
+				let link = entry
+					.link_name()
+					.map_err(|e| wrap(e, "error reading entry link name"))?
+					.ok_or_else(|| {
+						wrap(
+							"link entry without a link name",
+							format!("refusing extraction entry {}", path.display()),
+						)
+					})?
+					.into_owned();
+
+				if kind.is_hard_link() {
+					// Made here, because tar's own unpack resolves the name from the working directory.
+					let source_relative: PathBuf = if skip_first {
+						link.iter().skip(1).collect()
+					} else {
+						link
+					};
+					let source = safe_extract_join(&canonical_root, &source_relative)?;
+					ensure_canonical_within_root(&canonical_root, &source)?;
+					// A hard link to a symlink copies the symlink, whose target was checked for another folder.
+					let source_kind = fs::symlink_metadata(&source).map_err(|e| {
+						wrap(
+							e,
+							format!("could not read link source {}", source.display()),
+						)
+					})?;
+					if source_kind.file_type().is_symlink() {
+						return Err(wrap(
+							"hard link to a symlink",
+							format!(
+								"refusing hard link {} -> {}",
+								path.display(),
+								source.display()
+							),
+						));
+					}
+					fs::hard_link(&source, &path).map_err(|e| {
+						wrap(
+							e,
+							format!(
+								"could not hard link {} to {}",
+								source.display(),
+								path.display()
+							),
+						)
+					})?;
+					return Ok(());
+				}
+
+				#[cfg(unix)]
+				{
+					use super::extract_safety::validate_symlink_target;
+					validate_symlink_target(&canonical_root, &path, &link)?;
+				}
+
+				#[cfg(not(unix))]
+				{
+					return Err(wrap(
+						"symlink in an archive for this system",
+						format!("refusing symlink {} -> {}", path.display(), link.display()),
+					));
+				}
+			}
+
 			entry
 				.unpack(&path)
 				.map_err(|e| wrapdbg(e, format!("error unpacking {}", path.display())))?;
@@ -199,5 +267,266 @@ mod tests {
 
 		assert_eq!(fs::read(out_dir.join("file.txt")).unwrap(), b"hello");
 		assert_eq!(fs::read(out_dir.join("sub/nested.txt")).unwrap(), b"world");
+	}
+
+	fn write_link_entry(
+		builder: &mut Builder<GzEncoder<Vec<u8>>>,
+		name: &str,
+		target: &str,
+		kind: tar::EntryType,
+	) {
+		let mut header = Header::new_gnu();
+		header.set_size(0);
+		header.set_entry_type(kind);
+		header.set_mode(0o777);
+		builder.append_link(&mut header, name, target).unwrap();
+	}
+
+	fn tarball(entries: impl FnOnce(&mut Builder<GzEncoder<Vec<u8>>>)) -> Vec<u8> {
+		let encoder = GzEncoder::new(Vec::new(), Compression::default());
+		let mut builder = Builder::new(encoder);
+		entries(&mut builder);
+		builder.into_inner().unwrap().finish().unwrap()
+	}
+
+	#[test]
+	fn a_hard_link_out_of_the_root_is_refused() {
+		let tmp = tempfile::tempdir().unwrap();
+		let outside = tmp.path().join("outside.txt");
+		fs::write(&outside, b"none of the archive's business").unwrap();
+
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/file.txt", b"hello");
+			write_link_entry(
+				builder,
+				"prefix/hard",
+				outside.to_str().unwrap(),
+				tar::EntryType::Link,
+			);
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		let result = decompress_tarball(file, &out_dir, SilentCopyProgress());
+
+		assert!(result.is_err(), "extraction should refuse the hard link");
+		assert!(
+			!out_dir.join("hard").exists(),
+			"no link should be left behind"
+		);
+		assert_eq!(
+			fs::read(&outside).unwrap(),
+			b"none of the archive's business"
+		);
+	}
+
+	/// The link goes to the extracted copy, not to that name in the working directory.
+	#[test]
+	fn a_hard_link_inside_the_archive_still_works() {
+		let tmp = tempfile::tempdir().unwrap();
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/file.txt", b"hello");
+			write_link_entry(
+				builder,
+				"prefix/same",
+				"prefix/file.txt",
+				tar::EntryType::Link,
+			);
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		decompress_tarball(file, &out_dir, SilentCopyProgress())
+			.expect("extraction should succeed");
+
+		assert_eq!(fs::read(out_dir.join("same")).unwrap(), b"hello");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_symlink_out_of_the_root_is_refused() {
+		let tmp = tempfile::tempdir().unwrap();
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/file.txt", b"hello");
+			write_link_entry(builder, "prefix/away", "/etc", tar::EntryType::Symlink);
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		let result = decompress_tarball(file, &out_dir, SilentCopyProgress());
+
+		assert!(result.is_err(), "extraction should refuse the symlink");
+		assert!(
+			fs::symlink_metadata(out_dir.join("away")).is_err(),
+			"no link should be left behind"
+		);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_symlink_back_to_its_own_folder_is_kept() {
+		let tmp = tempfile::tempdir().unwrap();
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/file.txt", b"hello");
+			write_link_entry(builder, "prefix/here", ".", tar::EntryType::Symlink);
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		decompress_tarball(file, &out_dir, SilentCopyProgress())
+			.expect("extraction should succeed");
+
+		assert_eq!(fs::read_link(out_dir.join("here")).unwrap(), Path::new("."));
+		assert_eq!(fs::read(out_dir.join("here/file.txt")).unwrap(), b"hello");
+	}
+
+	#[cfg(unix)]
+	fn unpack(entries: impl FnOnce(&mut Builder<GzEncoder<Vec<u8>>>)) -> (tempfile::TempDir, bool) {
+		let tmp = tempfile::tempdir().unwrap();
+		fs::write(tmp.path().join("victim"), b"outside").unwrap();
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, tarball(entries)).unwrap();
+		let file = fs::File::open(&tar_path).unwrap();
+		let done = decompress_tarball(file, &tmp.path().join("out"), SilentCopyProgress()).is_ok();
+		(tmp, done)
+	}
+
+	/// `up` is the root itself, so `f` reads as inside and is the file beside the root.
+	#[cfg(unix)]
+	#[test]
+	fn a_chain_of_symlinks_out_of_the_root_is_refused() {
+		let (tmp, done) = unpack(|builder| {
+			let link = tar::EntryType::Symlink;
+			write_link_entry(builder, "prefix/x/y/z/up", "../../..", link);
+			write_link_entry(builder, "prefix/f", "x/y/z/up/../victim", link);
+			write_file_entry(builder, "prefix/./f", b"from the archive");
+		});
+		assert!(!done, "extraction should refuse the chain");
+		assert!(fs::symlink_metadata(tmp.path().join("out/f")).is_err());
+		assert_eq!(fs::read(tmp.path().join("victim")).unwrap(), b"outside");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_chain_of_symlinks_makes_no_folder_outside() {
+		let (tmp, done) = unpack(|builder| {
+			let link = tar::EntryType::Symlink;
+			write_link_entry(builder, "prefix/x/y/z/up", "../../..", link);
+			write_link_entry(builder, "prefix/f", "x/y/z/up/..", link);
+			write_file_entry(builder, "prefix/f/made/file.txt", b"from the archive");
+		});
+		assert!(!done, "extraction should refuse the chain");
+		assert!(!tmp.path().join("made").exists());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_symlink_placed_through_a_symlink_is_refused() {
+		let (tmp, done) = unpack(|builder| {
+			let link = tar::EntryType::Symlink;
+			write_link_entry(builder, "prefix/x/y/z/up", "../../..", link);
+			write_link_entry(builder, "prefix/x/y/z/up/f", "../victim", link);
+		});
+		assert!(!done, "extraction should refuse the link");
+		assert!(fs::symlink_metadata(tmp.path().join("out/f")).is_err());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_hard_link_to_a_symlink_is_refused() {
+		let (tmp, done) = unpack(|builder| {
+			let link = tar::EntryType::Symlink;
+			write_link_entry(builder, "prefix/x/y/z/up", "../../..", link);
+			write_link_entry(builder, "prefix/h", "prefix/x/y/z/up", tar::EntryType::Link);
+		});
+		assert!(!done, "extraction should refuse the hard link");
+		assert!(fs::symlink_metadata(tmp.path().join("out/h")).is_err());
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn the_symlinks_of_ordinary_archives_are_kept() {
+		let (tmp, done) = unpack(|builder| {
+			let link = tar::EntryType::Symlink;
+			write_file_entry(builder, "prefix/Versions/A/bin/tool", b"tool");
+			write_link_entry(builder, "prefix/Versions/Current", "A", link);
+			write_link_entry(builder, "prefix/tool", "Versions/Current/bin/tool", link);
+			write_link_entry(
+				builder,
+				"prefix/m/.bin/tool",
+				"../../Versions/A/bin/tool",
+				link,
+			);
+		});
+		assert!(done, "extraction should succeed");
+		for name in ["tool", "m/.bin/tool"] {
+			assert_eq!(
+				fs::read(tmp.path().join("out").join(name)).unwrap(),
+				b"tool"
+			);
+		}
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_symlink_is_refused_on_windows() {
+		let tmp = tempfile::tempdir().unwrap();
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/file.txt", b"hello");
+			write_link_entry(builder, "prefix/same", "file.txt", tar::EntryType::Symlink);
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		let error = decompress_tarball(file, &out_dir, SilentCopyProgress()).unwrap_err();
+		assert!(error.to_string().contains("refusing symlink"), "{error}");
+	}
+
+	#[test]
+	fn unusual_names_come_out_as_they_went_in() {
+		let long = "l".repeat(200);
+		let names = vec![
+			"a name with spaces.txt".to_string(),
+			"Müller.txt".to_string(),
+			"Mu\u{308}ller-combining.txt".to_string(),
+			"🌸.txt".to_string(),
+			"case.txt".to_string(),
+			"CASE.txt".to_string(),
+			format!("{long}.txt"),
+		];
+
+		let tmp = tempfile::tempdir().unwrap();
+		let buf = tarball(|builder| {
+			write_file_entry(builder, "prefix/anchor.txt", b"anchor");
+			for name in &names {
+				write_file_entry(builder, &format!("prefix/{name}"), name.as_bytes());
+			}
+		});
+		let tar_path = tmp.path().join("archive.tar.gz");
+		fs::write(&tar_path, &buf).unwrap();
+
+		let out_dir = tmp.path().join("out");
+		let file = fs::File::open(&tar_path).unwrap();
+		decompress_tarball(file, &out_dir, SilentCopyProgress())
+			.expect("extraction should succeed");
+
+		for name in &names {
+			let written = fs::read(out_dir.join(name))
+				.unwrap_or_else(|e| panic!("{name} should be there: {e}"));
+			// On a case folding volume the two case names are one file, and the later entry wins.
+			if !name.eq_ignore_ascii_case("case.txt") {
+				assert_eq!(written, name.as_bytes(), "{name} should hold its own line");
+			}
+		}
 	}
 }
