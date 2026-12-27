@@ -26,7 +26,7 @@ const QUIET_EXPLORER_VIEWS = ['outline', 'timeline'];
 
 const APPLIED_KEY = 'remnants.quietStart.v1';
 
-class RemnantsQuietStartContribution extends Disposable implements IWorkbenchContribution {
+export class RemnantsQuietStartContribution extends Disposable implements IWorkbenchContribution {
 
 	static readonly ID = 'workbench.contrib.remnantsQuietStart';
 
@@ -38,6 +38,12 @@ class RemnantsQuietStartContribution extends Disposable implements IWorkbenchCon
 		super();
 
 		if (storageService.getBoolean(APPLIED_KEY, StorageScope.PROFILE, false)) {
+			return;
+		}
+
+		// A profile from before this contribution keeps what its user chose.
+		if (!storageService.isNew(StorageScope.PROFILE)) {
+			storageService.store(APPLIED_KEY, true, StorageScope.PROFILE, StorageTarget.USER);
 			return;
 		}
 
