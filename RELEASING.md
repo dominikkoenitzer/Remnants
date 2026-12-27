@@ -75,7 +75,7 @@ underneath them. The workflow stops such a run in its setup job, and
 something broken, ships under the next patch version. A draft is different:
 `publish` re-uploads the assets to it (`--clobber`) and refreshes the notes. Because each
 platform is a separate job, a failure on one still ships the others - the `publish`
-job runs on `always()` and takes whatever artifacts exist. A partial set of a new
+job runs on `!cancelled()` and takes whatever artifacts exist. A partial set of a new
 version is held back as a draft; fix the broken platform and re-run the workflow
 with **platforms** set to just that one, and that run publishes it. When a run stops
 because `SHA256SUMS` would have no line for a file on the release, or is older than one
@@ -200,7 +200,8 @@ gh release create "v$version" dist/* \
 - **`build/check-release-version.sh`** stops a run whose version has a hyphen, or
   whose version is already published.
 - **`build/release-scripts.test.sh`** tests these scripts against a stand-in `gh`;
-  CI runs it on every push.
+  CI runs it on every push and pull request to `main` that changes more than
+  docs or `site/`, and every six hours.
 
 ## Supported platform floors
 
@@ -233,7 +234,5 @@ main executable on its own reports a much older one than the build really needs.
 - The README's download links go through the download page, and every
   `/download/<platform>` redirect in `site/vercel.json` points at
   `releases/latest/download/<name>`, so a new release needs no edit there.
-- The download page names one version under what is new. Once the release is
-  published, set `new` in `site/page.json` to that version and its changes, run
-  `python site/build.py`, and push. The site test fails while that version and
-  the one in `package.json` differ.
+- The site's own page is retired: `site/vercel.json` sends `/` to the portfolio
+  entry, so no version in `site/` needs updating after a release.

@@ -504,6 +504,13 @@ noted=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | { grep -oE '`[^`]+`'
 	{ grep -E '^(PKGBUILD|[Rr]emnants[^ /]*\.(exe|zip|dmg|deb|rpm|tar\.gz))$' || true; } | sort -u | tr '\n' ' ')
 check "the release notes name every asset and no other file" "$noted" "$(printf '%s\n' "${everything[@]}" | sort -u | tr '\n' ' ')"
 
+# The asset table in RELEASING.md names what release-assets.sh lists, plus SHA256SUMS.
+# A table it cannot find fails this check rather than stopping the script.
+tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { grep -oE '^\| `[^`]+`' || true; } | tr -d '|` ' |
+	sed -e 's/<version>/1.0.0/' -e 'p;s/<arch>/arm64/' | sed -e 's/<arch>/x64/' | sort -u | tr '\n' ' ')
+check "the RELEASING asset table names every asset and no other file" "$tabled" \
+	"$({ bash "$build/release-assets.sh" 1.0.0; echo SHA256SUMS; } | sort -u | tr '\n' ' ')"
+
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
 	local IFS=/ part out=()
