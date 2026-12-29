@@ -68,7 +68,11 @@ test.describe("retired page", () => {
 test.describe("links", () => {
   test("every download address leads to a release file that keeps its name", async ({ request }) => {
     const linked = [...html.matchAll(/href="(\/download\/[^"#?]+)"/g)].map((m) => m[1]);
-    const paths = [...new Set([...Object.keys(platforms).map((k) => `/download/${k}`), ...linked])];
+    // The addresses the host serves, also those the page does not link.
+    const routes = JSON.parse(readFileSync(new URL("vercel.json", site), "utf8")).routes ?? [];
+    const served = routes.map((r) => /^\^(\/download\/[\w-]+)\$$/.exec(r.src)?.[1]).filter(Boolean);
+    expect(served.length).toBeGreaterThan(0);
+    const paths = [...new Set([...Object.keys(platforms).map((k) => `/download/${k}`), ...linked, ...served])];
     const wrong = [];
     for (const path of paths) {
       const res = await request.get(path, { maxRedirects: 0 });
