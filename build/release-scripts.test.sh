@@ -934,6 +934,15 @@ user_uninstall
 check "an install over an older one is removed with the older one's files" \
 	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
 
+# A user install writes no shell completions, so the owner's own under those names stay.
+user_install "$work/home-completions"
+mkdir -p "$HOME/.local/share/bash-completion/completions" "$HOME/.local/share/zsh/site-functions"
+echo mine > "$HOME/.local/share/bash-completion/completions/remnants"
+echo mine > "$HOME/.local/share/zsh/site-functions/_remnants"
+user_uninstall
+check "a user uninstall keeps the owner's shell completions" \
+	"$status $(cat "$HOME/.local/share/bash-completion/completions/remnants" "$HOME/.local/share/zsh/site-functions/_remnants" 2>&1 | tr '\n' ' ')" "0 mine mine "
+
 # Two installs side by side share one menu; the entries in it are those of the last one installed.
 desktop=".local/share/applications/remnants.desktop"
 handler=".local/share/applications/remnants-url-handler.desktop"

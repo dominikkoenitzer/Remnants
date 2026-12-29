@@ -194,9 +194,11 @@ if [ "${#menu[@]}" = 0 ]; then
 	rm -f \
 		"$sharedir/icons/hicolor/512x512/apps/$ICON.png" \
 		"$sharedir/metainfo/$APP.appdata.xml" \
-		"$sharedir/mime/packages/$APP-workspace.xml" \
-		"$sharedir/bash-completion/completions/$APP" \
-		"$sharedir/zsh/site-functions/_$APP"
+		"$sharedir/mime/packages/$APP-workspace.xml"
+	# Only a system-wide install writes the shell completions.
+	if [ "$mode" = system ]; then
+		rm -f "$sharedir/bash-completion/completions/$APP" "$sharedir/zsh/site-functions/_$APP"
+	fi
 fi
 
 # The list is sorted, so backwards every folder comes after what is in it.
