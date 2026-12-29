@@ -520,6 +520,14 @@ tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { gr
 check "the RELEASING asset table names every asset and no other file" "$tabled" \
 	"$({ bash "$build/release-assets.sh" 1.0.0; echo SHA256SUMS; } | sort -u | tr '\n' ' ')"
 
+# The local checksum line in RELEASING.md, run a second time over the same dist, still writes sums that verify.
+sums_line=$(grep -m1 -E '^\( cd dist && .*SHA256SUMS \)$' "$build/../RELEASING.md" || true)
+mkdir -p "$work/local/dist"
+echo a > "$work/local/dist/Remnants-linux-x64-1.0.0.tar.gz"
+for _ in 1 2; do (cd "$work/local" && eval "$sums_line") || true; done
+check "the local checksum line of RELEASING.md writes no line for SHA256SUMS itself" \
+	"$(cd "$work/local/dist" && { grep -c ' SHA256SUMS$' SHA256SUMS; "$real_sum" -c SHA256SUMS > /dev/null && echo verifies; } 2>&1 | tr '\n' ' ')" "0 verifies "
+
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
 	local IFS=/ part out=()

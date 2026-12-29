@@ -139,7 +139,7 @@ bash build/darwin/package-dmg.sh arm64 "$version" dist   # after the zip, which 
 # Unversioned copies, Arch package + checksums, once every asset is in dist/
 bash build/stable-names.sh "$version" dist
 bash build/linux/render-pkgbuild.sh "$version" dist   # with only one Linux tarball, needs gh signed in (below)
-( cd dist && sha256sum -- * > SHA256SUMS )
+( cd dist && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS )
 ```
 
 Then publish with the [GitHub CLI](https://cli.github.com/), authenticated against
