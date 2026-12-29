@@ -519,6 +519,16 @@ check "the release notes say which macOS app was started" \
 	"$(grep -oE 'and the macOS app from [^.]*\. The disk image [^.]*\.' <<< "$notes_line" || true)" \
 	"and the macOS app from the zip. The disk image is mounted and the app in it checked, but not started."
 
+# The sections the notes have for a release with some platforms only: no instructions for a file the release lacks.
+sections() { printf '%s\n' "$@" > "$work/some"; bash "$build/release-notes.sh" 1.0.0 "$work/some" | { grep -E '^(## |Other formats:|\| [^P-])' || true; } | tr '\n' ';'; }
+tail_sections="## Requirements;## Wayland;## Verifying downloads;## How this build was checked;"
+check "notes for the Linux tarballs only explain those and nothing else" "$(sections Remnants-linux-x64-1.0.0.tar.gz Remnants-linux-arm64-1.0.0.tar.gz)" \
+	"## Downloads;| Any Linux x64 | \`Remnants-linux-x64-1.0.0.tar.gz\` |;| Any Linux arm64 | \`Remnants-linux-arm64-1.0.0.tar.gz\` |;## Any other Linux;$tail_sections"
+check "notes for a macOS zip only list it under other formats and keep the macOS section" "$(sections Remnants-darwin-arm64-1.0.0.zip)" \
+	"## Downloads;Other formats:;## macOS;$tail_sections"
+check "notes for every asset have every section" "$(sections "${everything[@]}" | grep -oE '(## [^;]*|Other formats:);' | tr -d '\n')" \
+	"## Downloads;Other formats:;## Windows;## macOS;## Debian, Ubuntu, Fedora, RHEL, openSUSE;## Any other Linux;## Arch Linux;$tail_sections"
+
 # The asset table in RELEASING.md names what release-assets.sh lists, plus SHA256SUMS.
 # A table it cannot find fails this check rather than stopping the script.
 tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { grep -oE '^\| `[^`]+`' || true; } | tr -d '|` ' |
