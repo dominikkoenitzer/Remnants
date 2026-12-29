@@ -43,9 +43,9 @@ export function isCheckDue(lastCheck: number | undefined, now: number): boolean 
  * Notify only for a release of a newer upstream base than the running build,
  * and never again for a tag the user dismissed. A later tag shows again.
  *
- * The running version never carries the suffix of a rebuild
- * (`v1.125.0-remnants.1` runs as `1.125.0`), so a suffixed tag of the running
- * base cannot be told apart from the build already installed and is not shown.
+ * A rebuild gets a new patch number, never a suffix (RELEASING.md). A suffixed
+ * tag of the running version (`v1.125.0-remnants.1` on `1.125.0`) cannot be told
+ * apart from the build already installed and is not shown.
  */
 export function shouldNotify(tag: string, runningVersion: string, dismissedTag: string | undefined): boolean {
 	if (tag === dismissedTag) {
@@ -87,9 +87,9 @@ function parseVersion(value: string): IParsedVersion | undefined {
  * returns a negative number, zero or a positive number, or undefined when
  * either side is not a version.
  *
- * RELEASING.md tags a second build from the same upstream base with a suffix
- * (`v1.125.0-remnants.1`), so a suffixed version sorts after the plain one,
- * which is the opposite of a semver pre-release. Two suffixes compare part by
+ * Releases carry no suffix (RELEASING.md). Should a tag have one
+ * (`v1.125.0-remnants.1`), it sorts after the plain version, which is the
+ * opposite of a semver pre-release. Two suffixes compare part by
  * part, numbers numerically and before words.
  */
 export function compareVersions(a: string, b: string): number | undefined {
