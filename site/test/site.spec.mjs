@@ -70,8 +70,10 @@ test.describe("links", () => {
     const linked = [...html.matchAll(/href="(\/download\/[^"#?]+)"/g)].map((m) => m[1]);
     // The addresses the host serves, also those the page does not link.
     const routes = JSON.parse(readFileSync(new URL("vercel.json", site), "utf8")).routes ?? [];
-    const served = routes.map((r) => /^\^(\/download\/[\w-]+)\$$/.exec(r.src)?.[1]).filter(Boolean);
-    expect(served.length).toBeGreaterThan(0);
+    const own = routes.map((r) => r.src ?? "").filter((src) => src.startsWith("^/download/"));
+    const served = own.map((src) => /^\^(\/download\/[\w-]+)\$$/.exec(src)?.[1]).filter(Boolean);
+    expect(own.length).toBeGreaterThan(0);
+    expect(served.length).toBe(own.length); // a route this test cannot read would go unchecked
     const paths = [...new Set([...Object.keys(platforms).map((k) => `/download/${k}`), ...linked, ...served])];
     const wrong = [];
     for (const path of paths) {
