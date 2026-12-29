@@ -513,6 +513,12 @@ noted=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | { grep -oE '`[^`]+`'
 	{ grep -E '^(PKGBUILD|[Rr]emnants[^ /]*\.(exe|zip|dmg|deb|rpm|tar\.gz))$' || true; } | sort -u | tr '\n' ' ')
 check "the release notes name every asset and no other file" "$noted" "$(printf '%s\n' "${everything[@]}" | sort -u | tr '\n' ' ')"
 
+# build/darwin/package-dmg.sh mounts the image and checks the app in it; only the zip's app is started.
+notes_line=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | tr '\n' ' ')
+check "the release notes say which macOS app was started" \
+	"$(grep -oE 'and the macOS app from [^.]*\. The disk image [^.]*\.' <<< "$notes_line" || true)" \
+	"and the macOS app from the zip. The disk image is mounted and the app in it checked, but not started."
+
 # The asset table in RELEASING.md names what release-assets.sh lists, plus SHA256SUMS.
 # A table it cannot find fails this check rather than stopping the script.
 tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { grep -oE '^\| `[^`]+`' || true; } | tr -d '|` ' |
