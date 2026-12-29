@@ -254,6 +254,15 @@ steps=$({ grep -oE 'build/(publish|describe|finalize)-release\.sh' \
 check "the workflow publishes after the notes and SHA256SUMS" "$steps" \
 	'build/publish-release.sh;build/describe-release.sh;build/finalize-release.sh;'
 
+# The assets are on the draft once it is made, so a step that stops after it does not leave them without attestations.
+attest_if=$(sed -n '/- name: Attest build provenance/,/uses:/p' "$build/../.github/workflows/release.yml" | grep -oE 'if: .*' || true)
+check "the provenance step runs once the draft has the assets, also after a later step failed" "$attest_if" \
+	"if: \${{ !cancelled() && steps.draft.outcome == 'success' }}"
+# Without the id on the step that makes the draft, the condition above is never true.
+check "the step that makes the draft has the id the provenance step asks for" \
+	"$(sed -n '/- name: Create or update draft GitHub Release/,/run:/p' "$build/../.github/workflows/release.yml" | grep -E '^ +(id|run): ' | sed -E 's/^ +//;s/ "\$.*//' | tr '\n' ';' || true)" \
+	"id: draft;run: bash build/publish-release.sh;"
+
 # ci.yml: the tests of the release workflow run, and a change to release.yml starts them.
 ci_yml="$build/../.github/workflows/ci.yml"
 check "ci.yml runs the CI wait test" "$(grep -cxE ' +run: bash build/release-ci-wait\.test\.sh' "$ci_yml" || true)" 1
