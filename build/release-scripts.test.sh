@@ -254,6 +254,15 @@ steps=$({ grep -oE 'build/(publish|describe|finalize)-release\.sh' \
 check "the workflow publishes after the notes and SHA256SUMS" "$steps" \
 	'build/publish-release.sh;build/describe-release.sh;build/finalize-release.sh;'
 
+# The assets are on the draft once it is made, so a step that stops after it does not leave them without attestations.
+attest_if=$(sed -n '/- name: Attest build provenance/,/uses:/p' "$build/../.github/workflows/release.yml" | grep -oE 'if: .*' || true)
+check "the provenance step runs once the draft has the assets, also after a later step failed" "$attest_if" \
+	"if: \${{ !cancelled() && steps.draft.outcome == 'success' }}"
+# Without the id on the step that makes the draft, the condition above is never true.
+check "the step that makes the draft has the id the provenance step asks for" \
+	"$(sed -n '/- name: Create or update draft GitHub Release/,/run:/p' "$build/../.github/workflows/release.yml" | grep -E '^ +(id|run): ' | sed -E 's/^ +//;s/ "\$.*//' | tr '\n' ';' || true)" \
+	"id: draft;run: bash build/publish-release.sh;"
+
 # ci.yml: the tests of the release workflow run, and a change to release.yml starts them.
 ci_yml="$build/../.github/workflows/ci.yml"
 check "ci.yml runs the CI wait test" "$(grep -cxE ' +run: bash build/release-ci-wait\.test\.sh' "$ci_yml" || true)" 1
@@ -504,12 +513,36 @@ noted=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | { grep -oE '`[^`]+`'
 	{ grep -E '^(PKGBUILD|[Rr]emnants[^ /]*\.(exe|zip|dmg|deb|rpm|tar\.gz))$' || true; } | sort -u | tr '\n' ' ')
 check "the release notes name every asset and no other file" "$noted" "$(printf '%s\n' "${everything[@]}" | sort -u | tr '\n' ' ')"
 
+# build/darwin/package-dmg.sh mounts the image and checks the app in it; only the zip's app is started.
+notes_line=$(bash "$build/release-notes.sh" 1.0.0 "$work/list" | tr '\n' ' ')
+check "the release notes say which macOS app was started" \
+	"$(grep -oE 'and the macOS app from [^.]*\. The disk image [^.]*\.' <<< "$notes_line" || true)" \
+	"and the macOS app from the zip. The disk image is mounted and the app in it checked, but not started."
+
+# The sections the notes have for a release with some platforms only: no instructions for a file the release lacks.
+sections() { printf '%s\n' "$@" > "$work/some"; bash "$build/release-notes.sh" 1.0.0 "$work/some" | { grep -E '^(## |Other formats:|\| [^P-])' || true; } | tr '\n' ';'; }
+tail_sections="## Requirements;## Wayland;## Verifying downloads;## How this build was checked;"
+check "notes for the Linux tarballs only explain those and nothing else" "$(sections Remnants-linux-x64-1.0.0.tar.gz Remnants-linux-arm64-1.0.0.tar.gz)" \
+	"## Downloads;| Any Linux x64 | \`Remnants-linux-x64-1.0.0.tar.gz\` |;| Any Linux arm64 | \`Remnants-linux-arm64-1.0.0.tar.gz\` |;## Any other Linux;$tail_sections"
+check "notes for a macOS zip only list it under other formats and keep the macOS section" "$(sections Remnants-darwin-arm64-1.0.0.zip)" \
+	"## Downloads;Other formats:;## macOS;$tail_sections"
+check "notes for every asset have every section" "$(sections "${everything[@]}" | grep -oE '(## [^;]*|Other formats:);' | tr -d '\n')" \
+	"## Downloads;Other formats:;## Windows;## macOS;## Debian, Ubuntu, Fedora, RHEL, openSUSE;## Any other Linux;## Arch Linux;$tail_sections"
+
 # The asset table in RELEASING.md names what release-assets.sh lists, plus SHA256SUMS.
 # A table it cannot find fails this check rather than stopping the script.
 tabled=$(sed -n '/^| Asset | Platform |$/,/^$/p' "$build/../RELEASING.md" | { grep -oE '^\| `[^`]+`' || true; } | tr -d '|` ' |
 	sed -e 's/<version>/1.0.0/' -e 'p;s/<arch>/arm64/' | sed -e 's/<arch>/x64/' | sort -u | tr '\n' ' ')
 check "the RELEASING asset table names every asset and no other file" "$tabled" \
 	"$({ bash "$build/release-assets.sh" 1.0.0; echo SHA256SUMS; } | sort -u | tr '\n' ' ')"
+
+# The local checksum line in RELEASING.md, run a second time over the same dist, still writes sums that verify.
+sums_line=$(grep -m1 -E '^\( cd dist && .*SHA256SUMS \)$' "$build/../RELEASING.md" || true)
+mkdir -p "$work/local/dist"
+echo a > "$work/local/dist/Remnants-linux-x64-1.0.0.tar.gz"
+for _ in 1 2; do (cd "$work/local" && eval "$sums_line") || true; done
+check "the local checksum line of RELEASING.md writes no line for SHA256SUMS itself" \
+	"$(cd "$work/local/dist" && { grep -c ' SHA256SUMS$' SHA256SUMS; "$real_sum" -c SHA256SUMS > /dev/null && echo verifies; } 2>&1 | tr '\n' ' ')" "0 verifies "
 
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
@@ -933,6 +966,15 @@ user_install "$work/home-over"
 user_uninstall
 check "an install over an older one is removed with the older one's files" \
 	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
+
+# A user install writes no shell completions, so the owner's own under those names stay.
+user_install "$work/home-completions"
+mkdir -p "$HOME/.local/share/bash-completion/completions" "$HOME/.local/share/zsh/site-functions"
+echo mine > "$HOME/.local/share/bash-completion/completions/remnants"
+echo mine > "$HOME/.local/share/zsh/site-functions/_remnants"
+user_uninstall
+check "a user uninstall keeps the owner's shell completions" \
+	"$status $(cat "$HOME/.local/share/bash-completion/completions/remnants" "$HOME/.local/share/zsh/site-functions/_remnants" 2>&1 | tr '\n' ' ')" "0 mine mine "
 
 # Two installs side by side share one menu; the entries in it are those of the last one installed.
 desktop=".local/share/applications/remnants.desktop"

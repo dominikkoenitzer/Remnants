@@ -97,6 +97,13 @@ test.describe("links", () => {
     expect((await request.get("/llms.txt")).status()).toBe(200);
   });
 
+  test("a release file name in any script is sent on and the server keeps answering", async ({ request }) => {
+    const res = await request.get("/releases/download/v1.0.0/%E2%82%AC%0A.zip", { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(res.headers().location).toMatch(/\/releases\/download\/v1\.0\.0\/%E2%82%AC%0A\.zip$/);
+    expect((await request.get("/llms.txt")).status()).toBe(200);
+  });
+
   test("llms.txt names every system the download addresses serve", async ({ request }) => {
     const llms = await (await request.get("/llms.txt")).text();
     const systems = { "/download/windows": "Windows", "/download/mac": "macOS", "/download/linux": "Linux" };

@@ -793,6 +793,7 @@ jobs:
       # Always a draft here: the release goes public in the last release step,
       # once its notes and checksums are on it.
       - name: Create or update draft GitHub Release
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.setup.outputs.version }}
@@ -824,7 +825,9 @@ jobs:
       #   gh attestation verify <file> -R dominikkoenitzer/Remnants
       # Runs last, after everything is published, so an attestation problem can
       # never hold back the release itself.
+      # It runs after a failed later step too, since the draft already carries this run's assets.
       - name: Attest build provenance
+        if: ${{ !cancelled() && steps.draft.outcome == 'success' }}
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
