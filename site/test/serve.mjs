@@ -79,7 +79,8 @@ createServer((req, res) => {
     const m = route.re.exec(path);
     if (!m) continue;
     for (const [key, value] of Object.entries(route.headers ?? {})) {
-      res.setHeader(key, value.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? ""));
+      // The path was decoded above; a captured part goes out encoded again, as a header must be.
+      res.setHeader(key, value.replace(/\$(\d)/g, (_, i) => encodeURIComponent(m[Number(i)] ?? "")));
     }
     if (route.continue) continue;
     if (route.status) {
