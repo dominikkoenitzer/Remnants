@@ -55,7 +55,9 @@ has no published release. A draft of it may still be completed or rebuilt.
 publishes the release. It is **manual only** (`workflow_dispatch`); it never runs on
 push. A full run takes roughly 30-45 minutes, with the platforms in parallel.
 
-1. Go to **Actions -> Release -> Run workflow**.
+1. Go to **Actions -> Release -> Run workflow**. Nothing is published unless CI
+   passed on that commit of `main`; a commit that changes only docs or `site/`
+   starts no CI run, so start one first with **Actions -> CI -> Run workflow**.
 2. Leave **version** blank to release the current `package.json` version, or type a
    version; it must match `package.json` (the workflow fails fast otherwise, since
    the assets always report the `package.json` version). The tag is `v<version>`.
@@ -75,7 +77,8 @@ underneath them. The workflow stops such a run in its setup job, and
 something broken, ships under the next patch version. A draft is different:
 `publish` re-uploads the assets to it (`--clobber`) and refreshes the notes. Because each
 platform is a separate job, a failure on one still ships the others - the `publish`
-job runs on `!cancelled()` and takes whatever artifacts exist. A partial set of a new
+job runs on `!cancelled()` once CI has passed on the commit, and takes whatever
+artifacts exist. A partial set of a new
 version is held back as a draft; fix the broken platform and re-run the workflow
 with **platforms** set to just that one, and that run publishes it. When a run stops
 because `SHA256SUMS` would have no line for a file on the release, or is older than one

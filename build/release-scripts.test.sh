@@ -544,6 +544,11 @@ for _ in 1 2; do (cd "$work/local" && eval "$sums_line") || true; done
 check "the local checksum line of RELEASING.md writes no line for SHA256SUMS itself" \
 	"$(cd "$work/local/dist" && { grep -c ' SHA256SUMS$' SHA256SUMS; "$real_sum" -c SHA256SUMS > /dev/null && echo verifies; } 2>&1 | tr '\n' ' ')" "0 verifies "
 
+# The publish job needs a passed CI run on the commit, which a docs-only commit gets only when CI is started by hand; the steps in RELEASING.md say so.
+steps=$(sed -n '/^## Cutting a release/,/^### /p' "$build/../RELEASING.md" | sed -n '/^1\. /,/^$/p')
+check "the release steps say how to start the CI run the publish job needs" \
+	"$(grep -c "needs.ci.result == 'success'" "$build/../.github/workflows/release.yml") $(grep -cx '  workflow_dispatch:' "$build/../.github/workflows/ci.yml") $(grep -c 'Actions -> CI -> Run workflow' <<< "$steps")" "1 1 1"
+
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
 	local IFS=/ part out=()
