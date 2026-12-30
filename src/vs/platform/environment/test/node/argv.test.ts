@@ -218,6 +218,13 @@ suite('parseArgs', () => {
 		);
 	});
 
+	test('--agents is an unknown option, as the agents window is removed', () => {
+		const errorReporter = newErrorReporter();
+		const args = parseArgs(['--agents'], OPTIONS, errorReporter);
+		assert.ok(!Object.hasOwn(args, 'agents'));
+		assert.deepStrictEqual(errorReporter.result, ['onUnknownOption agents']);
+	});
+
 	ensureNoDisposablesAreLeakedInTestSuite();
 });
 
@@ -236,6 +243,10 @@ suite('buildHelpMessage', () => {
 
 	test('does not offer the chat subcommand, whose request no window handles', () => {
 		assert.ok(!listedSubcommands().includes('chat'), `help offers 'chat'`);
+	});
+
+	test('does not offer --agents', () => {
+		assert.ok(!buildHelpMessage('Product', 'product', '0.0.0', OPTIONS).includes('--agents'));
 	});
 
 	ensureNoDisposablesAreLeakedInTestSuite();
