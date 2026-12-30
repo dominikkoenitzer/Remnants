@@ -168,14 +168,15 @@ if [ -z "$unlisted" ]; then
 	done
 fi
 
-# Whether the link $1 leads nowhere, or into this prefix or another folder holding the list of an install.
+# Whether the link $1 leads nowhere, or into this prefix or another install, with its list or from before the list existed.
 leads_to_install() {
 	local dir
 	[ -e "$1" ] || return 0
 	real_path "$1" dir || return 1
 	while [ "$dir" != "${dir%/*}" ]; do
 		dir=${dir%/*}
-		if [ "$dir" = "$real" ] || [ -f "$dir/.$APP-files" ]; then
+		if [ "$dir" = "$real" ] || [ -f "$dir/.$APP-files" ] ||
+			{ [ -f "$dir/$APP" ] && grep -qsF "Remove an $NAME install made by install.sh." "$dir/uninstall.sh"; }; then
 			return 0
 		fi
 	done

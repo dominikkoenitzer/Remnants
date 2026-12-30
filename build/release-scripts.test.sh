@@ -1128,6 +1128,13 @@ ln -s "$work/home-gone/nowhere" "$work/home-gone/.local/bin/remnants"
 user_install "$work/home-gone"
 check "an install replaces a launcher link that leads nowhere" "$status $("$HOME/.local/bin/remnants")" "0 cli"
 
+# A link into an install made before the list existed, in another folder, is replaced too.
+user_install "$work/home-older"
+rm -f "$HOME/.local/lib/remnants/.remnants-files"
+user_install "$HOME" --prefix "$HOME/new"
+check "an install elsewhere replaces the launcher link of an install from before the list existed" \
+	"$status $(readlink "$HOME/.local/bin/remnants")" "0 $HOME/new/bin/remnants"
+
 # The same over an install made before the list existed.
 user_install "$work/home-before"
 app="$HOME/.local/lib/remnants"
