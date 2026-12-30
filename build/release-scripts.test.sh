@@ -1101,6 +1101,21 @@ user_install "$work/home-own"
 check "an install stops at a file of the user's under the launcher's name" \
 	"$status $(cat "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 mine "
 
+# A link of the user's own under that name, to a wrapper of theirs.
+mkdir -p "$work/home-ownlink/.local/bin"
+printf '#!/bin/sh\necho mine\n' > "$work/home-ownlink/wrapper"
+chmod +x "$work/home-ownlink/wrapper"
+ln -s "$work/home-ownlink/wrapper" "$work/home-ownlink/.local/bin/remnants"
+user_install "$work/home-ownlink"
+check "an install stops at a link of the user's under the launcher's name" \
+	"$status $(readlink "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 $HOME/wrapper "
+
+# A link whose target is gone is replaced.
+mkdir -p "$work/home-gone/.local/bin"
+ln -s "$work/home-gone/nowhere" "$work/home-gone/.local/bin/remnants"
+user_install "$work/home-gone"
+check "an install replaces a launcher link that leads nowhere" "$status $("$HOME/.local/bin/remnants")" "0 cli"
+
 # The same over an install made before the list existed.
 user_install "$work/home-before"
 app="$HOME/.local/lib/remnants"
