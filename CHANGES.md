@@ -64,9 +64,12 @@ Microsoft Marketplace, which the Code - OSS licence does not cover.
   scripts upstream has no equivalent of: a Linux tarball with its desktop
   integration rendered in and an `install.sh` that works on any distro, the Arch
   `PKGBUILD`, and ad-hoc signing for the macOS bundle so it launches on Apple
-  silicon. Every asset is installed and run by the workflow that builds it,
-  including the arm64 Windows installer on real ARM hardware and the deb and rpm
-  in Debian and Fedora containers.
+  silicon. Every asset but the two machine-wide Windows installers, the two macOS
+  disk images and the `PKGBUILD` is installed and run by the workflow that builds
+  it, including the arm64 Windows installer on real ARM hardware and the deb and
+  rpm in Debian and Fedora containers; those installers are only built, the disk
+  images only mounted and the app in them checked, and the `PKGBUILD` only
+  rendered.
 - **Fixes to upstream build scripts**, all of which upstream carries latently and
   only a newer dependency exposes: `gulp-rename` callbacks no longer implicitly
   return the assigned path; `build/package.json` declares the `glob` version its

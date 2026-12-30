@@ -61,4 +61,28 @@ const uninstall = read('resources/linux/tarball/uninstall.sh');
 const places = [block(uninstall, '# Your settings', 'set -euo'), uninstall.slice(uninstall.lastIndexOf('echo '))];
 check('the Linux uninstall names both folders, at its top and at its end', places.every(text => text.includes('~/.config/@@NAME_SHORT@@') && /~\/\.(@@APPNAME@@|\$APP)/.test(text)) ? '' : 'a folder is missing');
 
+// Git asks for the GitHub sign-in while github.gitAuthentication is on, and every account provider in the build ships.
+const gitSignIn = block(read('extensions/github/package.json'), '"github.gitAuthentication"', '}').includes('"default": true');
+const providers = [...read('build/npm/dirs.ts').matchAll(/'extensions\/(\w+)-authentication'/g)].map(([, name]) => ({ github: 'GitHub', microsoft: 'Microsoft' })[name] ?? name);
+const told = ['site/page.json', 'site/index.html', 'site/llms.txt', 'build/release-notes.sh'];
+check('no text says nothing signs in while Git can ask for the GitHub sign-in', told.filter(path => gitSignIn && (/no sign-in|nothing asks you to sign in|signs in/i.test(read(path)) || !read(path).includes('sign in to GitHub'))).join(', '));
+check('the texts name every sign-in that ships', told.filter(path => !read(path).includes(`${new Intl.ListFormat('en').format(providers)} sign-ins`)).join(', '));
+check('no contributor text says the account integrations are gone while their providers ship', ['CONTRIBUTING.md', '.github/pull_request_template.md'].filter(path => providers.length && /account integrations/.test(read(path))).join(', '));
+
+// The release workflow starts only the installers it resolves by name, mounts the disk images without starting them, and never runs makepkg.
+const release = read('.github/workflows/release.yml').split('\n');
+const unrun = [
+	['the machine-wide installers', /machine-wide|system installers/, !release.some(line => /RemnantsSetup-/.test(line) && /Resolve-Path|Start-Process|VERYSILENT/.test(line))],
+	['the PKGBUILD', /PKGBUILD/, !release.some(line => /\bmakepkg\b/.test(line))],
+	['the disk images', /disk images/, !/--version|\bopen\b/.test(read('build/darwin/package-dmg.sh')), 'mounted'],
+].filter(([, , never]) => never);
+const proof = /[^.]*install(?:ed|s) and run[^.]*\./.exec(read('CHANGES.md').replace(/\s+/g, ' '))?.[0] ?? '';
+check('CHANGES.md names the assets the release workflow never runs', [...unrun.filter(([, named]) => !named.test(proof)).map(([name]) => name), ...(unrun.length && /Every asset is installed/.test(proof) ? ['says every asset'] : [])].join(', '));
+const never = /[^.]*only assets never installed\./.exec(read('RELEASING.md').replace(/\s+/g, ' '))?.[0] ?? '';
+check('RELEASING.md names the same assets as never installed', unrun.filter(([, named, , mounted]) => !mounted && !named.test(never)).map(([name]) => name).join(', '));
+
+// CI runs more than the type check, so the contributor texts point to the workflow for the rest.
+const gates = read('.github/workflows/ci.yml').split('\n').filter(line => /^\s+(- )?run: /.test(line) && !/typecheck-client/.test(line)).length;
+check('the contributor texts call the type check one of several CI gates', gates ? ['CONTRIBUTING.md', '.github/pull_request_template.md'].filter(path => /same gate CI runs/.test(read(path)) || !read(path).includes('.github/workflows/ci.yml')).join(', ') : '');
+
 process.exit(failed ? 1 : 0);

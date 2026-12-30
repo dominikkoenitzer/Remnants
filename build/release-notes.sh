@@ -46,7 +46,7 @@ rpm_arm64="remnants-$version-aarch64.rpm"
 tar_x64="Remnants-linux-x64-$version.tar.gz"
 tar_arm64="Remnants-linux-arm64-$version.tar.gz"
 
-echo "AI-free build of Code - OSS $version. Nothing here signs in, phones home, or ships a chat panel."
+echo "AI-free build of Code - OSS $version. Nothing here needs an account, phones home, or ships a chat panel. The GitHub and Microsoft sign-ins still ship, and Git can ask you to sign in to GitHub when it pushes or pulls over HTTPS."
 echo
 echo "## Downloads"
 echo

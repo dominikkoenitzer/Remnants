@@ -30,7 +30,7 @@
     "linux": "Linux"
   },
   "hero": {
-    "lede": "A code editor built on the open VS Code source, with every AI feature taken out. Nothing asks you to sign in, and it sends no usage data.",
+    "lede": "A code editor built on the open VS Code source, with every AI feature taken out. It needs no account and sends no usage data, though Git can ask you to sign in to GitHub.",
     "also": "Also for <a href=\"/download/windows-arm\">Windows on ARM</a>, <a href=\"/download/mac\">macOS</a> and <a href=\"/download/linux\">Linux</a>.",
     "notes": [
       "The Windows installer is just for you and needs no admin rights.",
@@ -186,7 +186,7 @@
   "privacy": {
     "title": "No AI and no telemetry",
     "body": [
-      "The chat panel, agent sessions, voice features and the built-in AI extension were removed from the source. Telemetry and crash reports are off, and there is no sign-in.",
+      "The chat panel, agent sessions, voice features and the built-in AI extension were removed from the source. Telemetry and crash reports are off, and nothing needs an account. The GitHub and Microsoft sign-ins still ship, and Git can ask you to sign in to GitHub when it pushes or pulls over HTTPS.",
       "Extension searches and updates go to Open VSX. The release check is off until you turn it on."
     ]
   },
