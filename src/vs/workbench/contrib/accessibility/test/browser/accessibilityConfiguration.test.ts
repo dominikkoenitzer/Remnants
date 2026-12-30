@@ -28,4 +28,13 @@ suite('Accessibility configuration', () => {
 			assert.ok(properties[kept], kept);
 		}
 	});
+
+	test('does not offer verbosity hints for removed chat places', () => {
+		registerAccessibilityConfiguration();
+		const properties = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties();
+		assert.deepStrictEqual(['accessibility.verbosity.sessionsChat', 'accessibility.verbosity.chatQuestionCarousel'].filter(key => !!properties[key]), []);
+		for (const kept of ['accessibility.verbosity.terminal', 'accessibility.verbosity.diffEditor', 'accessibility.verbosity.find']) {
+			assert.ok(properties[kept], kept);
+		}
+	});
 });
