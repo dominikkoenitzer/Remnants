@@ -544,6 +544,11 @@ for _ in 1 2; do (cd "$work/local" && eval "$sums_line") || true; done
 check "the local checksum line of RELEASING.md writes no line for SHA256SUMS itself" \
 	"$(cd "$work/local/dist" && { grep -c ' SHA256SUMS$' SHA256SUMS; "$real_sum" -c SHA256SUMS > /dev/null && echo verifies; } 2>&1 | tr '\n' ' ')" "0 verifies "
 
+# The publish job needs a passed CI run on the commit, which a docs-only commit gets only when CI is started by hand; the steps in RELEASING.md say so.
+steps=$(sed -n '/^## Cutting a release/,/^### /p' "$build/../RELEASING.md" | sed -n '/^1\. /,/^$/p')
+check "the release steps say how to start the CI run the publish job needs" \
+	"$(grep -c "needs.ci.result == 'success'" "$build/../.github/workflows/release.yml") $(grep -cx '  workflow_dispatch:' "$build/../.github/workflows/ci.yml") $(grep -c 'Actions -> CI -> Run workflow' <<< "$steps")" "1 1 1"
+
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
 	local IFS=/ part out=()
@@ -692,6 +697,13 @@ chmod +x "$work/noldd/ldd"
 PATH="$work/noldd:$PATH" user_install "$work/home-ldd"
 check "an install goes on when ldd cannot read the app" "$status $(readlink "$HOME/.local/bin/remnants")" \
 	"0 $HOME/.local/lib/remnants/bin/remnants"
+
+# The release notes offer a rootless install, so they name the uninstall command install.sh prints for it.
+user_install "$work/home-notes"
+printed=$(sed -n 's/^  uninstall:  //p' "$work/out")
+printf '%s\n' Remnants-linux-x64-1.0.0.tar.gz > "$work/tar-only"
+check "the release notes give the uninstall command of a rootless install" \
+	"$status $(bash "$build/release-notes.sh" 1.0.0 "$work/tar-only" | grep -cF "\`~${printed#"$HOME"}\`")" "0 1"
 
 if [ "$(id -u)" != 0 ]; then
 	mkdir -p "$work/home-ro/.local/share"
@@ -1100,6 +1112,28 @@ echo mine > "$work/home-own/.local/bin/remnants"
 user_install "$work/home-own"
 check "an install stops at a file of the user's under the launcher's name" \
 	"$status $(cat "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 mine "
+
+# A link of the user's own under that name, to a wrapper of theirs.
+mkdir -p "$work/home-ownlink/.local/bin"
+printf '#!/bin/sh\necho mine\n' > "$work/home-ownlink/wrapper"
+chmod +x "$work/home-ownlink/wrapper"
+ln -s "$work/home-ownlink/wrapper" "$work/home-ownlink/.local/bin/remnants"
+user_install "$work/home-ownlink"
+check "an install stops at a link of the user's under the launcher's name" \
+	"$status $(readlink "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 $HOME/wrapper "
+
+# A link whose target is gone is replaced.
+mkdir -p "$work/home-gone/.local/bin"
+ln -s "$work/home-gone/nowhere" "$work/home-gone/.local/bin/remnants"
+user_install "$work/home-gone"
+check "an install replaces a launcher link that leads nowhere" "$status $("$HOME/.local/bin/remnants")" "0 cli"
+
+# A link into an install made before the list existed, in another folder, is replaced too.
+user_install "$work/home-older"
+rm -f "$HOME/.local/lib/remnants/.remnants-files"
+user_install "$HOME" --prefix "$HOME/new"
+check "an install elsewhere replaces the launcher link of an install from before the list existed" \
+	"$status $(readlink "$HOME/.local/bin/remnants")" "0 $HOME/new/bin/remnants"
 
 # The same over an install made before the list existed.
 user_install "$work/home-before"

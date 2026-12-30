@@ -168,8 +168,23 @@ if [ -z "$unlisted" ]; then
 	done
 fi
 
-# The launcher is a link, so a file or folder under its name is somebody else's.
-if [ -e "$bindir/$APP" ] && [ ! -L "$bindir/$APP" ]; then
+# Whether the link $1 leads nowhere, or into this prefix or another install, with its list or from before the list existed.
+leads_to_install() {
+	local dir
+	[ -e "$1" ] || return 0
+	real_path "$1" dir || return 1
+	while [ "$dir" != "${dir%/*}" ]; do
+		dir=${dir%/*}
+		if [ "$dir" = "$real" ] || [ -f "$dir/.$APP-files" ] ||
+			{ [ -f "$dir/$APP" ] && grep -qsF "Remove an $NAME install made by install.sh." "$dir/uninstall.sh"; }; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+# The launcher is a link, so a file or folder under its name is somebody else's, and so is a link that leads elsewhere.
+if { [ -L "$bindir/$APP" ] && ! leads_to_install "$bindir/$APP"; } || { [ -e "$bindir/$APP" ] && [ ! -L "$bindir/$APP" ]; }; then
 	echo "$bindir/$APP is there already and is not a link to $NAME, so nothing was installed. Move it away first." >&2
 	exit 1
 fi
