@@ -10,7 +10,7 @@ import { CommandsRegistry } from '../../../../platform/commands/common/commands.
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerColor } from '../../../../platform/theme/common/colorUtils.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { ViewContainerLocation } from '../../../common/views.js';
+import { IViewDescriptorService, ViewContainerLocation } from '../../../common/views.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, StatusbarAlignment } from '../../../services/statusbar/browser/statusbar.js';
@@ -45,18 +45,28 @@ const SIDE_BAR_VIEWS: readonly IDockView[] = [
 const TOGGLE_SIDE_BAR_VIEW = 'remnants.dock.toggleSideBarView';
 const TOGGLE_PANEL = 'remnants.dock.togglePanel';
 
+// A view can be moved to the panel or the secondary side bar, so ask where it is now.
+function locationOf(viewDescriptorService: IViewDescriptorService, containerId: string): ViewContainerLocation {
+	const container = viewDescriptorService.getViewContainerById(containerId);
+	return (container && viewDescriptorService.getViewContainerLocation(container)) ?? ViewContainerLocation.Sidebar;
+}
+
+function isShowing(layoutService: IWorkbenchLayoutService, paneCompositeService: IPaneCompositePartService, location: ViewContainerLocation, containerId: string): boolean {
+	return layoutService.isVisible(paneCompositeService.getPartId(location))
+		&& paneCompositeService.getActivePaneComposite(location)?.getId() === containerId;
+}
+
 CommandsRegistry.registerCommand(TOGGLE_SIDE_BAR_VIEW, async (accessor: ServicesAccessor, containerId: unknown) => {
 	if (typeof containerId !== 'string') {
 		return;
 	}
 	const layoutService = accessor.get(IWorkbenchLayoutService);
 	const paneCompositeService = accessor.get(IPaneCompositePartService);
-	const showing = layoutService.isVisible(Parts.SIDEBAR_PART)
-		&& paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId() === containerId;
-	if (showing) {
-		layoutService.setPartHidden(true, Parts.SIDEBAR_PART);
+	const location = locationOf(accessor.get(IViewDescriptorService), containerId);
+	if (isShowing(layoutService, paneCompositeService, location, containerId)) {
+		layoutService.setPartHidden(true, paneCompositeService.getPartId(location));
 	} else {
-		await paneCompositeService.openPaneComposite(containerId, ViewContainerLocation.Sidebar, true);
+		await paneCompositeService.openPaneComposite(containerId, location, true);
 	}
 });
 
@@ -65,7 +75,7 @@ CommandsRegistry.registerCommand(TOGGLE_PANEL, (accessor: ServicesAccessor) => {
 	layoutService.setPartHidden(layoutService.isVisible(Parts.PANEL_PART), Parts.PANEL_PART);
 });
 
-class RemnantsDockContribution extends Disposable implements IWorkbenchContribution {
+export class RemnantsDockContribution extends Disposable implements IWorkbenchContribution {
 
 	static readonly ID = 'workbench.contrib.remnantsDock';
 
@@ -76,6 +86,7 @@ class RemnantsDockContribution extends Disposable implements IWorkbenchContribut
 		@IStatusbarService statusbarService: IStatusbarService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 		@IPaneCompositePartService private readonly paneCompositeService: IPaneCompositePartService,
+		@IViewDescriptorService private readonly viewDescriptorService: IViewDescriptorService,
 	) {
 		super();
 
@@ -102,10 +113,9 @@ class RemnantsDockContribution extends Disposable implements IWorkbenchContribut
 	}
 
 	private refresh(): void {
-		const sideBarVisible = this.layoutService.isVisible(Parts.SIDEBAR_PART);
-		const activeId = sideBarVisible ? this.paneCompositeService.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId() : undefined;
 		for (const view of SIDE_BAR_VIEWS) {
-			this.sideBarEntries.get(view.containerId)?.update(this.sideBarEntry(view, view.containerId === activeId));
+			const location = locationOf(this.viewDescriptorService, view.containerId);
+			this.sideBarEntries.get(view.containerId)?.update(this.sideBarEntry(view, isShowing(this.layoutService, this.paneCompositeService, location, view.containerId)));
 		}
 		this.panelEntry.update(this.panelEntryFor(this.layoutService.isVisible(Parts.PANEL_PART)));
 	}
