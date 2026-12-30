@@ -22,12 +22,12 @@ configurationRegistry.registerConfiguration({
 			enum: ['none', 'manual', 'start', 'default'],
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether Remnants checks for new versions. The daily notice of a new version also needs `remnants.checkForUpdates`."),
+			description: localize('updateMode', "Configure whether Remnants may check for new versions. The daily notice of a new version also needs 'remnants.checkForUpdates'."),
 			tags: ['usesOnlineServices'],
 			enumDescriptions: [
 				localize('none', "Disable updates."),
 				localize('manual', "Disable automatic checks for new versions."),
-				localize('start', "Check for updates on startup. The daily notice of a new version is not affected."),
+				localize('start', "Allow checks for new versions on startup. The daily notice of a new version is not affected."),
 				localize('default', "Allow automatic checks for new versions.")
 			],
 			policy: {
@@ -35,7 +35,7 @@ configurationRegistry.registerConfiguration({
 				category: PolicyCategory.Update,
 				minimumVersion: '1.67',
 				localization: {
-					description: { key: 'updateMode', value: localize('updateMode', "Configure whether Remnants checks for new versions. The daily notice of a new version also needs `remnants.checkForUpdates`."), },
+					description: { key: 'updateMode', value: localize('updateMode', "Configure whether Remnants may check for new versions. The daily notice of a new version also needs 'remnants.checkForUpdates'."), },
 					enumDescriptions: [
 						{
 							key: 'none',
@@ -47,7 +47,7 @@ configurationRegistry.registerConfiguration({
 						},
 						{
 							key: 'start',
-							value: localize('start', "Check for updates on startup. The daily notice of a new version is not affected."),
+							value: localize('start', "Allow checks for new versions on startup. The daily notice of a new version is not affected."),
 						},
 						{
 							key: 'default',
@@ -61,7 +61,7 @@ configurationRegistry.registerConfiguration({
 			type: 'string',
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether Remnants checks for new versions. The daily notice of a new version also needs `remnants.checkForUpdates`."),
+			description: localize('updateMode', "Configure whether Remnants may check for new versions. The daily notice of a new version also needs 'remnants.checkForUpdates'."),
 			deprecationMessage: localize('deprecated', "This setting is deprecated, please use '{0}' instead.", 'update.mode')
 		},
 		'update.enableWindowsBackgroundUpdates': {
