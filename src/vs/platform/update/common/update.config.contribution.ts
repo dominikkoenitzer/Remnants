@@ -79,6 +79,7 @@ configurationRegistry.registerConfiguration({
 			description: localize('showReleaseNotes', "Show Release Notes after an update. The Release Notes are fetched from a Microsoft online service."),
 			tags: ['usesOnlineServices'],
 			agentsWindow: { default: false, readOnly: true },
+			included: !!product.releaseNotesUrl,
 		},
 		'update.showPostInstallInfo': {
 			type: 'boolean',

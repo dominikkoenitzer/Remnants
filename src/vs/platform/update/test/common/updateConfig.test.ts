@@ -37,4 +37,8 @@ suite('Update settings', () => {
 			assert.strictEqual(properties()['update.enableWindowsBackgroundUpdates'], undefined);
 		}
 	});
+
+	test('release notes setting only when the build has release notes', () => {
+		assert.strictEqual(!!properties()['update.showReleaseNotes'], !!product.releaseNotesUrl);
+	});
 });
