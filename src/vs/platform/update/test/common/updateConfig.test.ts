@@ -28,7 +28,7 @@ suite('Update settings', () => {
 		const policy = mode.policy!.localization!;
 		const texts = [mode.description!, ...mode.enumDescriptions!, policy.description.value, ...policy.enumDescriptions!.map(d => d.value)];
 		for (const text of texts) {
-			assert.doesNotMatch(text, /Microsoft|automatic updates|Updates will be available|Code will check/i, text);
+			assert.doesNotMatch(text, /Microsoft|download|install|automatic updates|Updates will be available|Code will check/i, text);
 		}
 	});
 

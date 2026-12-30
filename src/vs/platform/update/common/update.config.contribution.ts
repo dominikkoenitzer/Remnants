@@ -22,20 +22,20 @@ configurationRegistry.registerConfiguration({
 			enum: ['none', 'manual', 'start', 'default'],
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."),
+			description: localize('updateMode', "Configure whether Remnants checks for new versions."),
 			tags: ['usesOnlineServices'],
 			enumDescriptions: [
 				localize('none', "Disable updates."),
 				localize('manual', "Disable automatic checks for new versions."),
 				localize('start', "Check for updates only on startup. Disable automatic background update checks."),
-				localize('default', "Allow the check for new versions when 'remnants.checkForUpdates' is on.")
+				localize('default', "Enable automatic checks for new versions.")
 			],
 			policy: {
 				name: 'UpdateMode',
 				category: PolicyCategory.Update,
 				minimumVersion: '1.67',
 				localization: {
-					description: { key: 'updateMode', value: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."), },
+					description: { key: 'updateMode', value: localize('updateMode', "Configure whether Remnants checks for new versions."), },
 					enumDescriptions: [
 						{
 							key: 'none',
@@ -51,7 +51,7 @@ configurationRegistry.registerConfiguration({
 						},
 						{
 							key: 'default',
-							value: localize('default', "Allow the check for new versions when 'remnants.checkForUpdates' is on."),
+							value: localize('default', "Enable automatic checks for new versions."),
 						}
 					]
 				},
@@ -61,7 +61,7 @@ configurationRegistry.registerConfiguration({
 			type: 'string',
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."),
+			description: localize('updateMode', "Configure whether Remnants checks for new versions."),
 			deprecationMessage: localize('deprecated', "This setting is deprecated, please use '{0}' instead.", 'update.mode')
 		},
 		'update.enableWindowsBackgroundUpdates': {
