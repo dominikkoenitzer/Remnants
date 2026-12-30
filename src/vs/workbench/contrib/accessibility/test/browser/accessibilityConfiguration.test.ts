@@ -12,8 +12,9 @@ import { registerAccessibilityConfiguration } from '../../browser/accessibilityC
 suite('Accessibility configuration', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	suiteSetup(() => registerAccessibilityConfiguration());
+
 	test('does not offer signals of removed chat and edit features', () => {
-		registerAccessibilityConfiguration();
 		const properties = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties();
 		const removed = [
 			'accessibility.signals.chatRequestSent',
@@ -30,7 +31,6 @@ suite('Accessibility configuration', () => {
 	});
 
 	test('does not offer verbosity hints for removed chat places', () => {
-		registerAccessibilityConfiguration();
 		const properties = Registry.as<IConfigurationRegistry>(Extensions.Configuration).getConfigurationProperties();
 		assert.deepStrictEqual(['accessibility.verbosity.sessionsChat', 'accessibility.verbosity.chatQuestionCarousel'].filter(key => !!properties[key]), []);
 		for (const kept of ['accessibility.verbosity.terminal', 'accessibility.verbosity.diffEditor', 'accessibility.verbosity.find']) {
