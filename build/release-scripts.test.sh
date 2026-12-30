@@ -1001,6 +1001,62 @@ user_uninstall
 check "an install over an older one is removed with the older one's files" \
 	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
 
+# An update takes away what the install before it brought and the new tarball lacks, as a deb or rpm upgrade does.
+mkdir -p "$tarball_dir/gone/sub" "$tarball_dir/kept"
+touch "$tarball_dir/gone/sub/package.json" "$tarball_dir/gone/file" "$tarball_dir/kept/old"
+user_install "$work/home-upgrade"
+app_dir="$HOME/.local/lib/remnants"
+echo mine > "$app_dir/kept/mine"
+rm -r "$tarball_dir/gone" "$tarball_dir/kept/old"
+user_install "$work/home-upgrade"
+check "an update removes the files and folders the new version no longer has" \
+	"$status $(ls -A "$app_dir/kept" | tr '\n' ' ')$(ls -d "$app_dir/gone" 2>/dev/null) $(tr '\0' '\n' < "$app_dir/.remnants-files" | grep -c '^gone\|^kept/old$' || true)" "0 mine  0"
+check "and keeps the owner's file in a folder both have" "$(cat "$app_dir/kept/mine")" "mine"
+user_uninstall
+rm -r "$tarball_dir/kept"
+
+mkdir -p "$tarball_dir/gone" "$work/upgrade-else"
+touch "$tarball_dir/gone/file"
+user_install "$work/home-upgrade2"
+app_dir="$HOME/.local/lib/remnants"
+echo mine > "$app_dir/gone/mine"
+echo mine > "$work/upgrade-else/file"
+echo mine > "$work/upgrade-else/keep"
+printf 'linked/file\0../keep\0' >> "$app_dir/.remnants-files"
+ln -s "$work/upgrade-else" "$app_dir/linked"
+echo mine > "$HOME/.local/lib/keep"
+rm -r "$tarball_dir/gone"
+user_install "$work/home-upgrade2"
+check "an update keeps the owner's file in a folder the new version no longer has" \
+	"$status $(ls -A "$app_dir/gone" 2>/dev/null)" "0 mine"
+check "an update deletes nothing through a link or outside the install" \
+	"$(cat "$work/upgrade-else/file" "$work/upgrade-else/keep" "$HOME/.local/lib/keep" | tr '\n' ' ')" "mine mine mine "
+# The list now names paths uninstall.sh refuses, so this install is cleared by hand.
+rm -r "$app_dir" "$HOME/.local/lib/keep"
+
+# The old files go only once the new ones are in, and one that cannot go stops nothing.
+mkdir -p "$tarball_dir/gone"
+touch "$tarball_dir/gone/file"
+user_install "$work/home-upgrade3"
+app_dir="$HOME/.local/lib/remnants"
+rm -r "$tarball_dir/gone"
+mkdir "$work/cut"
+printf '#!/bin/sh\ncase "$1" in -x*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v tar)" > "$work/cut/tar"
+chmod +x "$work/cut/tar"
+PATH="$work/cut:$PATH" user_install "$HOME"
+check "an update cut off before the new files are in keeps the old ones" "$status $(ls -A "$app_dir/gone")" "1 file"
+if [ "$(id -u)" != 0 ]; then
+	mkdir -p "$app_dir/gone"
+	touch "$app_dir/gone/file"
+	chmod 555 "$app_dir/gone"
+	user_install "$HOME"
+	check "an update goes on past an old file it cannot remove, which stays listed" \
+		"$status $(readlink "$HOME/.local/bin/remnants") $(tr '\0' '\n' < "$app_dir/.remnants-files" | grep -cx 'gone/file' || true)" \
+		"0 $app_dir/bin/remnants 1"
+	chmod 755 "$app_dir/gone"
+fi
+user_uninstall
+
 # A user install writes no shell completions, so the owner's own under those names stay.
 user_install "$work/home-completions"
 mkdir -p "$HOME/.local/share/bash-completion/completions" "$HOME/.local/share/zsh/site-functions"
