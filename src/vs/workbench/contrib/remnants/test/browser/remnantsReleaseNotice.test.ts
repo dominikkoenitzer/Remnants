@@ -12,7 +12,8 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { IProductService } from '../../../../../platform/product/common/productService.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
-import { IRequestOptions, IRequestService } from '../../../../../platform/request/common/request.js';
+import { IRequestOptions } from '../../../../../base/parts/request/common/request.js';
+import { IRequestService } from '../../../../../platform/request/common/request.js';
 import { InMemoryStorageService } from '../../../../../platform/storage/common/storage.js';
 import { RemnantsReleaseNotice } from '../../browser/remnantsReleaseNotice.contribution.js';
 import { CHECK_FOR_UPDATES_SETTING } from '../../common/remnantsReleaseNotice.js';
