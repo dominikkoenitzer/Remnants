@@ -4,7 +4,7 @@ Thanks for your interest! Remnants is a personal, AI-free build derived from [Co
 
 ## Before you start
 
-Remnants intentionally **removes** built-in AI (Copilot, chat, agents, voice), telemetry, and Microsoft account integrations. Please don't open PRs that re-add those; they're out of scope by design. Bug fixes, editor improvements, performance, and quality-of-life changes are all fair game.
+Remnants intentionally **removes** built-in AI (Copilot, chat, agents, voice), telemetry, and the sign-in prompts in the title bar and status bar; the GitHub and Microsoft sign-ins themselves still ship. Please don't open PRs that re-add those; they're out of scope by design. Bug fixes, editor improvements, performance, and quality-of-life changes are all fair game.
 
 ## Reporting issues
 

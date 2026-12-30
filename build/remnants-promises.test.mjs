@@ -61,4 +61,12 @@ const uninstall = read('resources/linux/tarball/uninstall.sh');
 const places = [block(uninstall, '# Your settings', 'set -euo'), uninstall.slice(uninstall.lastIndexOf('echo '))];
 check('the Linux uninstall names both folders, at its top and at its end', places.every(text => text.includes('~/.config/@@NAME_SHORT@@') && /~\/\.(@@APPNAME@@|\$APP)/.test(text)) ? '' : 'a folder is missing');
 
+// Git asks for the GitHub sign-in while github.gitAuthentication is on, and every account provider in the build ships.
+const gitSignIn = block(read('extensions/github/package.json'), '"github.gitAuthentication"', '}').includes('"default": true');
+const providers = [...read('build/npm/dirs.ts').matchAll(/'extensions\/(\w+)-authentication'/g)].map(([, name]) => ({ github: 'GitHub', microsoft: 'Microsoft' })[name] ?? name);
+const told = ['site/page.json', 'site/index.html', 'site/llms.txt', 'build/release-notes.sh'];
+check('no text says nothing signs in while Git can ask for the GitHub sign-in', told.filter(path => gitSignIn && (/no sign-in|nothing asks you to sign in|signs in/i.test(read(path)) || !read(path).includes('sign in to GitHub'))).join(', '));
+check('the texts name every sign-in that ships', told.filter(path => !read(path).includes(`${new Intl.ListFormat('en').format(providers)} sign-ins`)).join(', '));
+check('no contributor text says the account integrations are gone while their providers ship', ['CONTRIBUTING.md', '.github/pull_request_template.md'].filter(path => providers.length && /account integrations/.test(read(path))).join(', '));
+
 process.exit(failed ? 1 : 0);
