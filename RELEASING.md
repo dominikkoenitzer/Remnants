@@ -79,8 +79,11 @@ something broken, ships under the next patch version. A draft is different:
 platform is a separate job, a failure on one still ships the others - the `publish`
 job runs on `!cancelled()` once CI has passed on the commit, and takes whatever
 artifacts exist. A partial set of a new
-version is held back as a draft; fix the broken platform and re-run the workflow
-with **platforms** set to just that one, and that run publishes it. When a run stops
+version is held back as a draft; re-run the workflow on the same commit with
+**platforms** set to just the broken one, and that run publishes it. A draft takes
+files only from the commit it was started on, so when the fix is a new commit, run
+it with **platforms** set to `all`; such a run uploads nothing if one of its platforms
+fails. When a run stops
 because `SHA256SUMS` would have no line for a file on the release, or is older than one
 that run did not build, run it again with **platforms** set to `all`: two runs of one
 platform each would block each other.
@@ -197,12 +200,15 @@ gh release create "v$version" dist/* \
   `SHA256SUMS` first, and writes nothing when one of them cannot be read or the
   asset list is empty.
 - **`build/release-assets.sh`** lists every file a complete release carries.
-  `build/publish-release.sh` only creates the draft or uploads to it.
+  `build/publish-release.sh` only creates the draft or uploads to it, and moves a
+  draft started on another commit to this run's commit once this run rebuilt all
+  of its files.
 - **`build/finalize-release.sh`** publishes the draft: only when every asset of
   `release-assets.sh`, `SHA256SUMS` and the notes are on it, and with `--latest`
   only when its version is above the current latest release.
 - **`build/check-release-version.sh`** stops a run whose version has a hyphen, or
-  whose version is already published.
+  whose version is already published, or that would add one platform to a draft
+  started on another commit.
 - **`build/release-scripts.test.sh`** tests these scripts against a stand-in `gh`;
   CI runs it on every push and pull request to `main` that changes more than
   docs or `site/`, and every six hours.

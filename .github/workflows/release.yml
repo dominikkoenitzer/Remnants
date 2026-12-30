@@ -74,7 +74,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
-        run: bash build/check-release-version.sh "$VERSION" "$PLATFORMS"
+          COMMIT: ${{ github.sha }}
+        run: bash build/check-release-version.sh "$VERSION" "$PLATFORMS" "$COMMIT"
 
   windows:
     name: Windows ${{ matrix.arch }} installer

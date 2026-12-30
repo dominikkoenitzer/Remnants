@@ -15,7 +15,7 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stand-in gh. $GH_STATE is none, draft, published or broken; $GH_ASSETS lists the
-# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
+# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_TARGET is the commit it was started on; $GH_LATEST is the tag of the latest
 # release, empty for none or broken; $GH_SUMS is the release's SHA256SUMS, if
 # it has one; $GH_STATE signedout is a gh without a token; $GH_CUT is fault, empty,
 # cut or line for a download that goes wrong; every call is appended to $GH_LOG,
@@ -80,6 +80,7 @@ if [ "$1 $2" = "release view" ]; then
 	fi
 	case "$*" in
 	*isDraft*) if [ "$GH_STATE" = "draft" ]; then echo true; else echo false; fi ;;
+	*targetCommitish*) echo "$GH_TARGET" ;;
 	*updatedAt*) awk '{ print ($2 ? $2 : "2026-01-01T00:00:00Z") " " $1 }' "$GH_ASSETS" ;;
 	*assets*) cut -d' ' -f1 "$GH_ASSETS" ;;
 	*body*) echo "$GH_NOTES" ;;
@@ -113,7 +114,7 @@ check() {
 # A dist folder holding the named assets, and a release state for gh.
 setup() {
 	GH_STATE=$1
-	export GH_STATE GH_NOTES="Publishing." GH_LATEST=""
+	export GH_STATE GH_NOTES="Publishing." GH_LATEST="" GH_TARGET=abc123
 	shift
 	rm -rf "$work/dist" "$GH_LOG" "$GH_LOG.notes"
 	: > "$GH_ASSETS"
@@ -166,6 +167,25 @@ setup broken "${mac_only[@]}"
 publish
 check "a release that cannot be read stops the run before a second draft is made" \
 	"$status $(calls) $(grep -c 'HTTP 502' "$work/out")" "1  1"
+
+# A draft takes files only from the commit it was started on, so its tag never sits on a commit most files were not built from.
+setup draft "${mac_only[@]}"
+printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a one-platform run on another commit than the draft's uploads nothing" "$status $(calls)" "1 "
+setup draft "${everything[@]}"
+printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a run on another commit that rebuilt every platform replaces the files and moves the draft to its commit" "$status $(calls)" \
+	"0 release upload v1.0.0 --clobber;release edit v1.0.0 --target abc123;"
+setup draft "${no_mac[@]}"
+: > "$work/dist/Remnants-darwin-arm64-1.0.0.dmg"
+printf '%s\n' "${everything[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a run on another commit that rebuilt all but one file uploads nothing" "$status $(calls)" "1 "
 
 # finalize-release.sh: the draft goes public last, and takes "latest" only from
 # an older release.
@@ -291,9 +311,9 @@ check "ci.yml has no paths filter that would need release.yml listed" "$(grep -c
 
 # check-release-version.sh: no run over a published version, no suffix.
 version_check() {
-	GH_STATE=$3
-	export GH_STATE
-	if bash "$build/check-release-version.sh" "$1" "$2" > /dev/null 2>&1; then echo pass; else echo stop; fi
+	GH_STATE=$3 GH_TARGET=${4:-abc123}
+	export GH_STATE GH_TARGET
+	if bash "$build/check-release-version.sh" "$1" "$2" abc123 > /dev/null 2>&1; then echo pass; else echo stop; fi
 }
 check "a full run over a published version stops" "$(version_check 1.0.0 all published)" stop
 check "a full run over a new version goes ahead" "$(version_check 1.0.1 all none)" pass
@@ -302,6 +322,8 @@ check "a one-platform run over a published version stops" "$(version_check 1.0.0
 check "a one-platform run over a draft goes ahead" "$(version_check 1.0.0 linux draft)" pass
 check "a version with a suffix stops" "$(version_check 1.0.0-remnants.1 all none)" stop
 check "an unreadable release stops" "$(version_check 1.0.0 all broken)" stop
+check "a one-platform run over a draft started on another commit stops" "$(version_check 1.0.0 macos draft fed999)" stop
+check "a full run over a draft started on another commit goes ahead" "$(version_check 1.0.0 all draft fed999)" pass
 
 # package-tarball.sh: every placeholder is filled. It runs in a copy, because it takes the app from beside the repository.
 mkdir -p "$work/tar/repo/build" "$work/tar/repo/resources" "$work/tar/VSCode-linux-x64" "$work/tar/out"
