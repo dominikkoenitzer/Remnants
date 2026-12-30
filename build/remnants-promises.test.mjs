@@ -81,4 +81,8 @@ check('CHANGES.md names the assets the release workflow never runs', [...unrun.f
 const never = /[^.]*only assets never installed\./.exec(read('RELEASING.md').replace(/\s+/g, ' '))?.[0] ?? '';
 check('RELEASING.md names the same assets as never installed', unrun.filter(([, named, , mounted]) => !mounted && !named.test(never)).map(([name]) => name).join(', '));
 
+// CI runs more than the type check, so the contributor texts point to the workflow for the rest.
+const gates = read('.github/workflows/ci.yml').split('\n').filter(line => /^\s+(- )?run: /.test(line) && !/typecheck-client/.test(line)).length;
+check('the contributor texts call the type check one of several CI gates', gates ? ['CONTRIBUTING.md', '.github/pull_request_template.md'].filter(path => /same gate CI runs/.test(read(path)) || !read(path).includes('.github/workflows/ci.yml')).join(', ') : '');
+
 process.exit(failed ? 1 : 0);
