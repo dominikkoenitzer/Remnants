@@ -234,5 +234,9 @@ suite('buildHelpMessage', () => {
 		}
 	});
 
+	test('does not offer the chat subcommand, whose request no window handles', () => {
+		assert.ok(!listedSubcommands().includes('chat'), `help offers 'chat'`);
+	});
+
 	ensureNoDisposablesAreLeakedInTestSuite();
 });

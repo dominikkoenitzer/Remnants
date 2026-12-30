@@ -49,7 +49,7 @@ export async function main(argv: string[]): Promise<void> {
 		return;
 	}
 
-	for (const subcommand of NATIVE_CLI_COMMANDS) {
+	for (const subcommand of [...NATIVE_CLI_COMMANDS, 'chat'] as const) {
 		if (args[subcommand]) {
 			throw new Error(`'${subcommand}' command not supported in ${product.applicationName}`);
 		}
