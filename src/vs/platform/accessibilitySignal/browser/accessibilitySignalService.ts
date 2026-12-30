@@ -580,36 +580,6 @@ export class AccessibilitySignal {
 		settingsKey: 'accessibility.signals.diffLineModified',
 	});
 
-	public static readonly chatEditModifiedFile = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.chatEditModifiedFile', 'Chat Edit Modified File'),
-		sound: Sound.chatEditModifiedFile,
-		announcementMessage: localize('accessibility.signals.chatEditModifiedFile', 'File Modified from Chat Edits'),
-		settingsKey: 'accessibility.signals.chatEditModifiedFile',
-	});
-
-	public static readonly chatRequestSent = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.chatRequestSent', 'Chat Request Sent'),
-		sound: Sound.requestSent,
-		legacySoundSettingsKey: 'audioCues.chatRequestSent',
-		legacyAnnouncementSettingsKey: 'accessibility.alert.chatRequestSent',
-		announcementMessage: localize('accessibility.signals.chatRequestSent', 'Chat Request Sent'),
-		settingsKey: 'accessibility.signals.chatRequestSent',
-	});
-
-	public static readonly chatResponseReceived = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.chatResponseReceived', 'Chat Response Received'),
-		legacySoundSettingsKey: 'audioCues.chatResponseReceived',
-		sound: {
-			randomOneOf: [
-				Sound.responseReceived1,
-				Sound.responseReceived2,
-				Sound.responseReceived3,
-				Sound.responseReceived4
-			]
-		},
-		settingsKey: 'accessibility.signals.chatResponseReceived'
-	});
-
 	public static readonly codeActionTriggered = AccessibilitySignal.register({
 		name: localize('accessibilitySignals.codeActionRequestTriggered', 'Code Action Request Triggered'),
 		sound: Sound.codeActionTriggered,
@@ -675,26 +645,5 @@ export class AccessibilitySignal {
 		sound: Sound.voiceRecordingStopped,
 		legacySoundSettingsKey: 'audioCues.voiceRecordingStopped',
 		settingsKey: 'accessibility.signals.voiceRecordingStopped'
-	});
-
-	public static readonly editsKept = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.editsKept', 'Edits Kept'),
-		sound: Sound.editsKept,
-		announcementMessage: localize('accessibility.signals.editsKept', 'Edits Kept'),
-		settingsKey: 'accessibility.signals.editsKept',
-	});
-
-	public static readonly editsUndone = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.editsUndone', 'Undo Edits'),
-		sound: Sound.editsUndone,
-		announcementMessage: localize('accessibility.signals.editsUndone', 'Edits Undone'),
-		settingsKey: 'accessibility.signals.editsUndone',
-	});
-
-	public static readonly chatUserActionRequired = AccessibilitySignal.register({
-		name: localize('accessibilitySignals.chatUserActionRequired', 'Chat User Action Required'),
-		sound: Sound.chatUserActionRequired,
-		announcementMessage: localize('accessibility.signals.chatUserActionRequired', 'Chat User Action Required'),
-		settingsKey: 'accessibility.signals.chatUserActionRequired'
 	});
 }
