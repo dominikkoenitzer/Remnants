@@ -149,4 +149,12 @@ suite('Extension query', () => {
 		Query.suggestions('@category:blah', null).some(x => x === '@category:"extension packs" ');
 		Query.suggestions('@category:"extension packs"', null).every(x => x !== '@category:formatters ');
 	});
+
+	test('autocomplete does not offer filters that no view answers', () => {
+		const suggestions = Query.suggestions('', null);
+		assert.ok(!suggestions.includes('@mcp '));
+		assert.ok(!suggestions.includes('@agentPlugins '));
+		assert.ok(suggestions.includes('@popular '));
+		assert.ok(suggestions.includes('@recommended '));
+	});
 });
