@@ -22,6 +22,7 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
 import { PostUpdateWidgetContribution } from '../../browser/postUpdateWidget.js';
+import { IParsedUpdateInfoInput } from '../../common/updateInfoParser.js';
 
 class TestRequestService extends mock<IRequestService>() {
 	requestCount = 0;
@@ -37,12 +38,13 @@ class TestRequestService extends mock<IRequestService>() {
 
 suite('PostUpdateWidgetContribution (Electron)', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
+	let contribution: PostUpdateWidgetContribution;
 
-	function createContribution(isConnectionMetered: boolean): TestRequestService {
+	function createContribution(isConnectionMetered: boolean, releaseNotesUrl?: string): TestRequestService {
 		const requestService = new TestRequestService();
 		const configurationService = new TestConfigurationService();
 		store.add(configurationService.onDidChangeConfigurationEmitter);
-		store.add(new PostUpdateWidgetContribution(
+		contribution = store.add(new PostUpdateWidgetContribution(
 			new class extends mock<ICommandService>() { },
 			configurationService,
 			new class extends mock<IHostService>() {
@@ -60,6 +62,7 @@ suite('PostUpdateWidgetContribution (Electron)', () => {
 			new class extends mock<IProductService>() {
 				override readonly version = '1.135.0';
 				override readonly commit = 'current';
+				override readonly releaseNotesUrl = releaseNotesUrl;
 			},
 			requestService,
 			new class extends mock<IStorageService>() {
@@ -91,5 +94,22 @@ suite('PostUpdateWidgetContribution (Electron)', () => {
 		assert.ok(command);
 		await command.handler(undefined as never);
 		assert.strictEqual(requestService.requestCount, 1);
+	});
+
+	function getUpdateInfo(input: string): Promise<IParsedUpdateInfoInput | undefined> {
+		return (contribution as unknown as { getUpdateInfo(input: string): Promise<IParsedUpdateInfoInput | undefined> }).getUpdateInfo(input);
+	}
+
+	test('adds no Release Notes button when the build has no release notes', async () => {
+		createContribution(true);
+		const info = await getUpdateInfo('New things');
+		assert.strictEqual(info?.markdown, 'New things');
+		assert.strictEqual(info?.buttons, undefined);
+	});
+
+	test('adds the Release Notes button when the build has release notes', async () => {
+		createContribution(true, 'https://example.com/notes');
+		const info = await getUpdateInfo('New things');
+		assert.deepStrictEqual(info?.buttons?.map(button => [button.commandId, button.args]), [['update.showCurrentReleaseNotes', ['1.135.0']]]);
 	});
 });
