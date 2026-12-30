@@ -79,8 +79,9 @@ something broken, ships under the next patch version. A draft is different:
 platform is a separate job, a failure on one still ships the others - the `publish`
 job runs on `!cancelled()` once CI has passed on the commit, and takes whatever
 artifacts exist. A partial set of a new
-version is held back as a draft; re-run the workflow on the same commit with
-**platforms** set to just the broken one, and that run publishes it. A draft takes
+version is held back as a draft. Use **Re-run failed jobs** on that run, or, if nothing
+was merged since, run the workflow again with **platforms** set to just the broken one;
+that publishes it. A draft takes
 files only from the commit it was started on, so when the fix is a new commit, run
 it with **platforms** set to `all`; such a run uploads nothing if one of its platforms
 fails. When a run stops
