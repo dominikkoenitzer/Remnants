@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { formatOptions, Option, OptionDescriptions, Subcommand, parseArgs, ErrorReporter } from '../../node/argv.js';
+import { buildHelpMessage, formatOptions, NATIVE_CLI_COMMANDS, Option, OPTIONS, OptionDescriptions, Subcommand, parseArgs, ErrorReporter } from '../../node/argv.js';
 import { addArg } from '../../node/argvHelper.js';
 
 function o(description: string, type: 'boolean' | 'string' | 'string[]' = 'string'): Option<any> {
@@ -216,6 +216,22 @@ suite('parseArgs', () => {
 			{ testcmd: { testArg: 'foo', testX: true, '_': [] }, '_': [] },
 			[]
 		);
+	});
+
+	ensureNoDisposablesAreLeakedInTestSuite();
+});
+
+suite('buildHelpMessage', () => {
+	function listedSubcommands(): string[] {
+		const lines = buildHelpMessage('Product', 'product', '0.0.0', OPTIONS).split('\n');
+		return lines.slice(lines.indexOf('Subcommands') + 1).filter(line => line.startsWith('  ')).map(line => line.trim().split(/\s+/)[0]);
+	}
+
+	test('does not offer the subcommands of the native command line program, which is not shipped', () => {
+		const listed = listedSubcommands();
+		for (const command of NATIVE_CLI_COMMANDS) {
+			assert.ok(!listed.includes(command), `help offers '${command}'`);
+		}
 	});
 
 	ensureNoDisposablesAreLeakedInTestSuite();
