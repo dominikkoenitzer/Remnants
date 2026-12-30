@@ -69,4 +69,16 @@ check('no text says nothing signs in while Git can ask for the GitHub sign-in', 
 check('the texts name every sign-in that ships', told.filter(path => !read(path).includes(`${new Intl.ListFormat('en').format(providers)} sign-ins`)).join(', '));
 check('no contributor text says the account integrations are gone while their providers ship', ['CONTRIBUTING.md', '.github/pull_request_template.md'].filter(path => providers.length && /account integrations/.test(read(path))).join(', '));
 
+// The release workflow starts only the installers it resolves by name, mounts the disk images without starting them, and never runs makepkg.
+const release = read('.github/workflows/release.yml').split('\n');
+const unrun = [
+	['the machine-wide installers', /machine-wide|system installers/, !release.some(line => /RemnantsSetup-/.test(line) && /Resolve-Path|Start-Process|VERYSILENT/.test(line))],
+	['the PKGBUILD', /PKGBUILD/, !release.some(line => /\bmakepkg\b/.test(line))],
+	['the disk images', /disk images/, !/--version|\bopen\b/.test(read('build/darwin/package-dmg.sh')), 'mounted'],
+].filter(([, , never]) => never);
+const proof = /[^.]*install(?:ed|s) and run[^.]*\./.exec(read('CHANGES.md').replace(/\s+/g, ' '))?.[0] ?? '';
+check('CHANGES.md names the assets the release workflow never runs', [...unrun.filter(([, named]) => !named.test(proof)).map(([name]) => name), ...(unrun.length && /Every asset is installed/.test(proof) ? ['says every asset'] : [])].join(', '));
+const never = /[^.]*only assets never installed\./.exec(read('RELEASING.md').replace(/\s+/g, ' '))?.[0] ?? '';
+check('RELEASING.md names the same assets as never installed', unrun.filter(([, named, , mounted]) => !mounted && !named.test(never)).map(([name]) => name).join(', '));
+
 process.exit(failed ? 1 : 0);
