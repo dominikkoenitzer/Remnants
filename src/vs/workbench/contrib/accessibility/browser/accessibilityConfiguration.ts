@@ -525,16 +525,6 @@ const configuration: IConfigurationNode = {
 				}
 			}
 		},
-		'accessibility.signals.chatEditModifiedFile': {
-			...defaultNoAnnouncement,
-			'description': localize('accessibility.signals.chatEditModifiedFile', "Plays a sound / audio cue when revealing a file with changes from chat edits"),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.chatEditModifiedFile.sound', "Plays a sound when revealing a file with changes from chat edits"),
-					...soundFeatureBase
-				}
-			}
-		},
 		'accessibility.signals.notebookCellCompleted': {
 			...signalFeatureBase,
 			'description': localize('accessibility.signals.notebookCellCompleted', "Plays a signal - sound (audio cue) and/or announcement (alert) - when a notebook cell execution is successfully completed."),
@@ -580,30 +570,6 @@ const configuration: IConfigurationNode = {
 					...announcementFeatureBase
 				},
 			},
-		},
-		'accessibility.signals.chatRequestSent': {
-			...signalFeatureBase,
-			'description': localize('accessibility.signals.chatRequestSent', "Plays a signal - sound (audio cue) and/or announcement (alert) - when a chat request is made."),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.chatRequestSent.sound', "Plays a sound when a chat request is made."),
-					...soundFeatureBase
-				},
-				'announcement': {
-					'description': localize('accessibility.signals.chatRequestSent.announcement', "Announces when a chat request is made."),
-					...announcementFeatureBase
-				},
-			}
-		},
-		'accessibility.signals.chatResponseReceived': {
-			...defaultNoAnnouncement,
-			'description': localize('accessibility.signals.chatResponseReceived', "Plays a sound / audio cue when the response has been received."),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.chatResponseReceived.sound', "Plays a sound on when the response has been received."),
-					...soundFeatureBase
-				},
-			}
 		},
 		'accessibility.signals.codeActionTriggered': {
 			...defaultNoAnnouncement,
@@ -661,34 +627,6 @@ const configuration: IConfigurationNode = {
 				},
 				'announcement': {
 					'description': localize('accessibility.signals.clear.announcement', "Announces when a feature is cleared."),
-					...announcementFeatureBase
-				},
-			},
-		},
-		'accessibility.signals.editsUndone': {
-			...signalFeatureBase,
-			'description': localize('accessibility.signals.editsUndone', "Plays a signal - sound (audio cue) and/or announcement (alert) - when edits have been undone."),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.editsUndone.sound', "Plays a sound when edits have been undone."),
-					...soundFeatureBase
-				},
-				'announcement': {
-					'description': localize('accessibility.signals.editsUndone.announcement', "Announces when edits have been undone."),
-					...announcementFeatureBase
-				},
-			},
-		},
-		'accessibility.signals.editsKept': {
-			...signalFeatureBase,
-			'description': localize('accessibility.signals.editsKept', "Plays a signal - sound (audio cue) and/or announcement (alert) - when edits are kept."),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.editsKept.sound', "Plays a sound when edits are kept."),
-					...soundFeatureBase
-				},
-				'announcement': {
-					'description': localize('accessibility.signals.editsKept.announcement', "Announces when edits are kept."),
 					...announcementFeatureBase
 				},
 			},
@@ -760,31 +698,6 @@ const configuration: IConfigurationNode = {
 				'sound': 'never',
 				'announcement': 'never'
 			}
-		},
-		'accessibility.signals.chatUserActionRequired': {
-			...signalFeatureBase,
-			'markdownDescription': localize('accessibility.signals.chatUserActionRequired', "Plays a signal - sound (audio cue) and/or announcement (alert) - when user action is required in the chat."),
-			'properties': {
-				'sound': {
-					'description': localize('accessibility.signals.chatUserActionRequired.sound', "Plays a sound when user action is required in the chat."),
-					'type': 'string',
-					'enum': ['auto', 'on', 'off'],
-					'enumDescriptions': [
-						localize('sound.enabled.autoWindow', "Enable sound when a screen reader is attached."),
-						localize('sound.enabled.on', "Enable sound."),
-						localize('sound.enabled.off', "Disable sound.")
-					],
-				},
-				'announcement': {
-					'description': localize('accessibility.signals.chatUserActionRequired.announcement', "Announces when a user action is required in the chat - including information about the action and how to take it."),
-					...announcementFeatureBase
-				},
-			},
-			default: {
-				'sound': 'auto',
-				'announcement': 'auto'
-			},
-			tags: ['accessibility']
 		},
 		'accessibility.underlineLinks': {
 			'type': 'boolean',
