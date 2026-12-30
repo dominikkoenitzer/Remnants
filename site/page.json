@@ -168,10 +168,12 @@
     }
   },
   "new": {
-    "version": "1.139.5",
+    "version": "1.139.6",
     "items": [
-      "Every release file also comes under a name without the version, so a saved download link always gets the latest release.",
-      "Updated libraries, with fixes for published security advisories."
+      "Signed extensions install again. They were refused because the checker for signatures is not part of Remnants.",
+      "The issue reporter sends nothing while you type. Searching for similar issues is a button.",
+      "The telemetry setting is off by default and says what it does in Remnants.",
+      "The uninstall script of the Linux tarball removes only what the install brought."
     ]
   },
   "requirements": [
