@@ -38,6 +38,8 @@ export type RestoreWalkthroughsConfigurationValue = { folder: string; category?:
 const configurationKey = 'workbench.startupEditor';
 const oldConfigurationKey = 'workbench.welcome.enabled';
 const telemetryOptOutStorageKey = 'workbench.telemetryOptOutShown';
+// No longer offered; a value kept from an older build opens the Welcome page.
+const removedAgentSessionsValue = 'agentSessionsWelcomePage';
 
 export class StartupPageEditorResolverContribution extends Disposable implements IWorkbenchContribution {
 
@@ -137,7 +139,7 @@ export class StartupPageRunnerContribution extends Disposable implements IWorkbe
 
 				if (startupEditorSetting.value === 'readme') {
 					await this.openReadme();
-				} else if (startupEditorSetting.value === 'welcomePage' || startupEditorSetting.value === 'welcomePageInEmptyWorkbench') {
+				} else if (startupEditorSetting.value === 'welcomePage' || startupEditorSetting.value === 'welcomePageInEmptyWorkbench' || startupEditorSetting.value === removedAgentSessionsValue) {
 					await this.openGettingStarted(true);
 				} else if (startupEditorSetting.value === 'terminal') {
 					this.commandService.executeCommand(TerminalCommandId.CreateTerminalEditor);
@@ -242,6 +244,7 @@ function isStartupPageEnabled(configurationService: IConfigurationService, conte
 	}
 
 	return startupEditor.value === 'welcomePage'
+		|| startupEditor.value === removedAgentSessionsValue
 		|| startupEditor.value === 'readme'
 		|| (contextService.getWorkbenchState() === WorkbenchState.EMPTY && startupEditor.value === 'welcomePageInEmptyWorkbench')
 		|| startupEditor.value === 'terminal';
