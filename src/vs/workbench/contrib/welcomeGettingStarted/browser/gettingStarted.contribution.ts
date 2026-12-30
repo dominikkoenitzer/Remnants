@@ -324,7 +324,7 @@ configurationRegistry.registerConfiguration({
 			type: 'boolean',
 			default: true,
 			tags: ['experimental'],
-			description: localize('workbench.welcomePage.experimentalOnboarding', "When enabled, show the new onboarding experience instead of the classic walkthrough on first launch."),
+			description: localize('workbench.welcomePage.experimentalOnboarding', "When enabled, the Welcome page does not open the first walkthrough on first launch."),
 			experiment: {
 				mode: 'auto'
 			}

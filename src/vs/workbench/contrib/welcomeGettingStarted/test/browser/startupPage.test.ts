@@ -62,6 +62,13 @@ suite('Startup page', () => {
 		assert.strictEqual(property.enumDescriptions?.length, property.enum?.length);
 	});
 
+	test('the onboarding setting describes what it does', () => {
+		const property = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfigurationProperties()['workbench.welcomePage.experimentalOnboarding'];
+		assert.strictEqual(property.default, true);
+		assert.ok(!String(property.description).includes('onboarding experience'));
+		assert.ok(String(property.description).includes('first walkthrough'));
+	});
+
 	test('welcomePage opens the Welcome page', async () => {
 		const opened = await openedAtStartup('welcomePage');
 		assert.deepStrictEqual(opened.map(e => String(e.resource)), [String(GettingStartedInput.RESOURCE)]);
