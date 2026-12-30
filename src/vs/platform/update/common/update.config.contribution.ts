@@ -21,20 +21,20 @@ configurationRegistry.registerConfiguration({
 			enum: ['none', 'manual', 'start', 'default'],
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."),
+			description: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."),
 			tags: ['usesOnlineServices'],
 			enumDescriptions: [
 				localize('none', "Disable updates."),
-				localize('manual', "Disable automatic background update checks. Updates will be available if you manually check for updates."),
+				localize('manual', "Disable automatic checks for new versions."),
 				localize('start', "Check for updates only on startup. Disable automatic background update checks."),
-				localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically.")
+				localize('default', "Allow the check for new versions when 'remnants.checkForUpdates' is on.")
 			],
 			policy: {
 				name: 'UpdateMode',
 				category: PolicyCategory.Update,
 				minimumVersion: '1.67',
 				localization: {
-					description: { key: 'updateMode', value: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."), },
+					description: { key: 'updateMode', value: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."), },
 					enumDescriptions: [
 						{
 							key: 'none',
@@ -42,7 +42,7 @@ configurationRegistry.registerConfiguration({
 						},
 						{
 							key: 'manual',
-							value: localize('manual', "Disable automatic background update checks. Updates will be available if you manually check for updates."),
+							value: localize('manual', "Disable automatic checks for new versions."),
 						},
 						{
 							key: 'start',
@@ -50,7 +50,7 @@ configurationRegistry.registerConfiguration({
 						},
 						{
 							key: 'default',
-							value: localize('default', "Enable automatic update checks. Code will check for updates automatically and periodically."),
+							value: localize('default', "Allow the check for new versions when 'remnants.checkForUpdates' is on."),
 						}
 					]
 				},
@@ -60,7 +60,7 @@ configurationRegistry.registerConfiguration({
 			type: 'string',
 			default: 'default',
 			scope: ConfigurationScope.APPLICATION,
-			description: localize('updateMode', "Configure whether you receive automatic updates. The updates are fetched from a Microsoft online service."),
+			description: localize('updateMode', "Configure whether Remnants checks for new versions. It does not download or install them."),
 			deprecationMessage: localize('deprecated', "This setting is deprecated, please use '{0}' instead.", 'update.mode')
 		},
 		'update.enableWindowsBackgroundUpdates': {
