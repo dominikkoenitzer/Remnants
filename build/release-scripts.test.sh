@@ -698,6 +698,13 @@ PATH="$work/noldd:$PATH" user_install "$work/home-ldd"
 check "an install goes on when ldd cannot read the app" "$status $(readlink "$HOME/.local/bin/remnants")" \
 	"0 $HOME/.local/lib/remnants/bin/remnants"
 
+# The release notes offer a rootless install, so they name the uninstall command install.sh prints for it.
+user_install "$work/home-notes"
+printed=$(sed -n 's/^  uninstall:  //p' "$work/out")
+printf '%s\n' Remnants-linux-x64-1.0.0.tar.gz > "$work/tar-only"
+check "the release notes give the uninstall command of a rootless install" \
+	"$status $(bash "$build/release-notes.sh" 1.0.0 "$work/tar-only" | grep -cF "\`~${printed#"$HOME"}\`")" "0 1"
+
 if [ "$(id -u)" != 0 ]; then
 	mkdir -p "$work/home-ro/.local/share"
 	chmod 555 "$work/home-ro/.local/share"

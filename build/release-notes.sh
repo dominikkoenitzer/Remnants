@@ -139,7 +139,7 @@ if has "$tar_x64" || has "$tar_arm64"; then
 		sudo ./install.sh          # or ./install.sh --user for a rootless install
 		\`\`\`
 
-		\`sudo /opt/remnants/uninstall.sh\` removes it again.
+		\`sudo /opt/remnants/uninstall.sh\` removes it again, or \`~/.local/lib/remnants/uninstall.sh --user\` after a rootless install.
 
 	EOF
 fi
