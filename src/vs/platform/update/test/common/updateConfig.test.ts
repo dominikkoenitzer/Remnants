@@ -6,6 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { Extensions, IConfigurationRegistry } from '../../../configuration/common/configurationRegistry.js';
+import product from '../../../product/common/product.js';
 import { Registry } from '../../../registry/common/platform.js';
 import '../../common/update.config.contribution.js';
 
@@ -28,6 +29,12 @@ suite('Update settings', () => {
 		const texts = [mode.description!, ...mode.enumDescriptions!, policy.description.value, ...policy.enumDescriptions!.map(d => d.value)];
 		for (const text of texts) {
 			assert.doesNotMatch(text, /Microsoft|automatic updates|Updates will be available|Code will check/i, text);
+		}
+	});
+
+	test('no background install switch without an update service', () => {
+		if (!product.updateUrl) {
+			assert.strictEqual(properties()['update.enableWindowsBackgroundUpdates'], undefined);
 		}
 	});
 });
