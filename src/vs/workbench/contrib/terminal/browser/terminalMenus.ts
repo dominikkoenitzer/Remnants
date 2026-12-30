@@ -474,7 +474,9 @@ export function setupTerminalMenus(): void {
 					},
 					group: 'navigation',
 					order: 2,
-					when: TerminalContextKeys.shouldShowViewInlineActions
+					when: TerminalContextKeys.shouldShowViewInlineActions,
+					// Remnants: hidden from the panel title by default
+					isHiddenByDefault: true
 				}
 			},
 			{
@@ -487,7 +489,9 @@ export function setupTerminalMenus(): void {
 					},
 					group: 'navigation',
 					order: 3,
-					when: TerminalContextKeys.shouldShowViewInlineActions
+					when: TerminalContextKeys.shouldShowViewInlineActions,
+					// Remnants: hidden from the panel title by default
+					isHiddenByDefault: true
 				}
 			},
 			{
