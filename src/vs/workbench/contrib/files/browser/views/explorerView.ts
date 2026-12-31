@@ -209,6 +209,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 	private dragHandler!: DelayedDragHandler;
 	private readonly excludedFolderWatchers = new ResourceMap<IDisposable>();
+	private excludedFolderWatchersDisposed = false;
 	private _autoReveal: boolean | 'force' | 'focusNoScroll' = false;
 	private readonly delegate: IExplorerViewContainerDelegate | undefined;
 	private workspaceTitleContainer: HTMLElement | undefined;
@@ -679,20 +680,22 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	}
 
 	private updateExcludedFolderWatchers(): void {
-		if (!this.tree) {
+		if (!this.tree || this.excludedFolderWatchersDisposed) {
 			return;
 		}
 
-		// Expanded folders that `files.watcherExclude` hides from the workspace watcher get a non-recursive watcher each
-		const expandedExcludedFolders = new ResourceMap<URI>();
+		// Shown folders whose entries `files.watcherExclude` hides from the workspace watcher get a non-recursive watcher each
+		const expandedExcludedFolders = new ResourceMap<ExplorerItem>();
 		for (const root of this.explorerService.roots) {
 			const watcherExclude = this.configurationService.getValue<IFilesConfiguration>({ resource: root.resource }).files?.watcherExclude ?? {};
 			const excludes = parseWatcherPatterns(root.resource.fsPath, Object.keys(watcherExclude).filter(key => key && watcherExclude[key] === true), this.uriIdentityService.extUri.ignorePathCasing(root.resource));
 			const visit = (item: ExplorerItem) => {
-				const expanded = item === this.tree.getInput() || (this.tree.hasNode(item) && !this.tree.isCollapsed(item));
+				if (!item.isDirectory || !this.isExpanded(item)) {
+					return; // entries of a collapsed folder are not shown
+				}
 				// The watcher drops events of the entries in a folder, so test a path inside it
-				if (item.isDirectory && expanded && excludes.some(pattern => pattern(joinPath(item.resource, 'entry').fsPath))) {
-					expandedExcludedFolders.set(item.resource, item.resource);
+				if (excludes.some(pattern => pattern(joinPath(item.resource, 'entry').fsPath))) {
+					expandedExcludedFolders.set(item.resource, item);
 				}
 				for (const child of item.children.values()) {
 					visit(child);
@@ -708,10 +711,28 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			}
 		}
 
-		for (const [, resource] of expandedExcludedFolders) {
+		for (const [resource, item] of expandedExcludedFolders) {
 			if (!this.excludedFolderWatchers.has(resource)) {
 				this.excludedFolderWatchers.set(resource, this.fileService.watch(resource));
+
+				// Entries cached while the folder was not watched may be old, so read them again
+				if (item.isDirectoryResolved && this.isBodyVisible()) {
+					item.forgetChildren();
+					this.refresh(false, item, false);
+				}
 			}
+		}
+	}
+
+	private isExpanded(item: ExplorerItem): boolean {
+		if (item === this.tree.getInput()) {
+			return true;
+		}
+
+		try {
+			return this.tree.hasNode(item) && !this.tree.isCollapsed(item);
+		} catch {
+			return false; // the tree may not have caught up yet, see tryGetRelativeTop
 		}
 	}
 
@@ -1127,6 +1148,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 	override dispose(): void {
 		this.dragHandler?.dispose();
+		this.excludedFolderWatchersDisposed = true;
 		dispose(this.excludedFolderWatchers.values());
 		this.excludedFolderWatchers.clear();
 		super.dispose();
