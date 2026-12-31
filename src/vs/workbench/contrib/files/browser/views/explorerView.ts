@@ -690,7 +690,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			const watcherExclude = this.configurationService.getValue<IFilesConfiguration>({ resource: root.resource }).files?.watcherExclude ?? {};
 			const excludes = parseWatcherPatterns(root.resource.fsPath, Object.keys(watcherExclude).filter(key => key && watcherExclude[key] === true), this.uriIdentityService.extUri.ignorePathCasing(root.resource));
 			const visit = (item: ExplorerItem) => {
-				if (!item.isDirectory || !this.isExpanded(item)) {
+				if (!item.isDirectory || !this.isFolderExpanded(item)) {
 					return; // entries of a collapsed folder are not shown
 				}
 				// The watcher drops events of the entries in a folder, so test a path inside it
@@ -729,7 +729,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}
 	}
 
-	private isExpanded(item: ExplorerItem): boolean {
+	private isFolderExpanded(item: ExplorerItem): boolean {
 		if (item === this.tree.getInput()) {
 			return true;
 		}
