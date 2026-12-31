@@ -711,6 +711,11 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			}
 		}
 
+		// Reading a folder again drops the entry whose name is being typed; the refresh after editing gets here again
+		if (this.explorerService.isEditable(undefined)) {
+			return;
+		}
+
 		for (const [resource, item] of expandedExcludedFolders) {
 			if (!this.excludedFolderWatchers.has(resource)) {
 				this.excludedFolderWatchers.set(resource, this.fileService.watch(resource));
@@ -887,7 +892,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}
 
 		const toRefresh = item || this.tree.getInput();
-		return this.tree.updateChildren(toRefresh, recursive, !!item);
+		// Entries that were gone while being read again lost their watcher, and folders may be gone for good
+		return this.tree.updateChildren(toRefresh, recursive, !!item).then(() => this.updateExcludedFolderWatchers());
 	}
 
 	override getOptimalWidth(): number {
