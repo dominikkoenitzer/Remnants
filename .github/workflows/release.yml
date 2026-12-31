@@ -209,6 +209,13 @@ jobs:
           }
           "Installer round trip OK, version $reported"
 
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
       # The app registers itself for remnants: links at its first start, which
       # needs a desktop, so the entry is written by hand here. The uninstall
       # removes its own entry and leaves one that names another copy.
@@ -232,13 +239,6 @@ jobs:
           }
           Remove-Item $key -Recurse
           "The uninstall removes its own link entry only"
-
-      - name: Upload installer artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-windows-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
 
       # The machine-wide installer and the plain archive are built after the
       # per-user installer is safely uploaded, so a failure here cannot cost the
