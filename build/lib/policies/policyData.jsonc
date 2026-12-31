@@ -831,7 +831,7 @@
             "localization": {
                 "description": {
                     "key": "extensions.autoUpdate",
-                    "value": "Controls the automatic update behavior of extensions. The updates are fetched from a Microsoft online service."
+                    "value": "Controls the automatic update behavior of extensions. The updates are fetched from an online service."
                 },
                 "enumDescriptions": [
                     {
