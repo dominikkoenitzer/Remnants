@@ -131,7 +131,8 @@ export class PostUpdateWidgetContribution extends Disposable implements IWorkben
 		}
 
 		let info = parseUpdateInfoInput(input);
-		if (!info?.buttons?.length) {
+		// The release notes command is registered only when the product has release notes.
+		if (!info?.buttons?.length && this.productService.releaseNotesUrl) {
 			info = {
 				...info, buttons: [{
 					label: localize('postUpdate.releaseNotes', "Release Notes"),

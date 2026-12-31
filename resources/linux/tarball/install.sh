@@ -144,9 +144,11 @@ fi
 # Only what an earlier install put there may be replaced. Anything else under one of these names is
 # somebody's own, and it would be lost now and deleted by the uninstall later.
 declare -A ours=()
+previous=()
 if [ -f "$list" ]; then
 	while IFS= read -r -d '' file; do
 		ours["/$file"]=1
+		previous+=("$file")
 	done <"$list"
 fi
 if [ -z "$unlisted" ]; then
@@ -168,8 +170,23 @@ if [ -z "$unlisted" ]; then
 	done
 fi
 
-# The launcher is a link, so a file or folder under its name is somebody else's.
-if [ -e "$bindir/$APP" ] && [ ! -L "$bindir/$APP" ]; then
+# Whether the link $1 leads nowhere, or into this prefix or another install, with its list or from before the list existed.
+leads_to_install() {
+	local dir
+	[ -e "$1" ] || return 0
+	real_path "$1" dir || return 1
+	while [ "$dir" != "${dir%/*}" ]; do
+		dir=${dir%/*}
+		if [ "$dir" = "$real" ] || [ -f "$dir/.$APP-files" ] ||
+			{ [ -f "$dir/$APP" ] && grep -qsF "Remove an $NAME install made by install.sh." "$dir/uninstall.sh"; }; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+# The launcher is a link, so a file or folder under its name is somebody else's, and so is a link that leads elsewhere.
+if { [ -L "$bindir/$APP" ] && ! leads_to_install "$bindir/$APP"; } || { [ -e "$bindir/$APP" ] && [ ! -L "$bindir/$APP" ]; }; then
 	echo "$bindir/$APP is there already and is not a link to $NAME, so nothing was installed. Move it away first." >&2
 	exit 1
 fi
@@ -212,6 +229,49 @@ printf '%s\0' . "${files[@]/#/./}" |
 	(cd "$here" && tar -cf - --null --no-recursion -T -) |
 	(cd "$prefix" && tar -xf - --no-same-owner)
 install -m755 "$here/uninstall.sh" "$prefix/uninstall.sh"
+
+# What an earlier install put here and this tarball lacks goes once the new files are in, as a deb or rpm upgrade
+# drops it. The list is sorted, so backwards every folder comes after what is in it; a folder that still holds
+# something stays, and what cannot be removed stays listed for the uninstall.
+declare -A shipped=()
+for file in "${files[@]}"; do
+	shipped["/$file"]=1
+done
+for ((i = ${#previous[@]} - 1; i >= 0; i--)); do
+	file=${previous[i]}
+	if [ -n "${shipped["/$file"]:-}" ]; then
+		continue
+	fi
+	# The checks of uninstall.sh: nothing outside the prefix, nothing through a link.
+	case "/$file/" in
+	//* | */../* | */./*) continue ;;
+	esac
+	parent=$file
+	linked=""
+	while [ "$parent" != "${parent%/*}" ]; do
+		parent=${parent%/*}
+		if [ -L "$prefix/$parent" ]; then
+			linked=1
+		fi
+	done
+	path="$prefix/$file"
+	if [ -n "$linked" ]; then
+		continue
+	elif [ -d "$path" ] && [ ! -L "$path" ]; then
+		rmdir --ignore-fail-on-non-empty -- "$path" || true
+	elif [ -e "$path" ] || [ -L "$path" ]; then
+		rm -f -- "$path" || true
+	fi
+done
+if [ "${#previous[@]}" != 0 ]; then
+	rm -f "$list.new"
+	while IFS= read -r -d '' file; do
+		if [ -e "$prefix/$file" ] || [ -L "$prefix/$file" ]; then
+			printf '%s\0' "$file"
+		fi
+	done <"$list" >"$list.new"
+	mv -f "$list.new" "$list"
+fi
 
 # Exec splits on spaces, so the path is quoted and escaped as the desktop entry spec asks.
 exec_path=$prefix/$APP

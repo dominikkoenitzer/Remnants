@@ -2,7 +2,7 @@
 
 > A code editor built on the open VS Code source, with every AI feature taken out.
 
-Remnants keeps the editor, IntelliSense, the integrated terminal, Git and the debugger. The chat panel, agent sessions, voice and the bundled AI extension are removed, telemetry and crash reporting are off, and nothing asks you to sign in.
+Remnants keeps the editor, IntelliSense, the integrated terminal, Git and the debugger. The chat panel, agent sessions, voice and the bundled AI extension are removed, telemetry and crash reporting are off, and nothing needs an account. The GitHub and Microsoft sign-ins still ship, and Git can ask you to sign in to GitHub when it pushes or pulls over HTTPS.
 
 - Runs on Windows x64 and Windows on ARM, macOS on Apple silicon and Intel, and Linux x64 and arm64. The Windows installer sets it up for the current user only, so it needs no admin rights.
 - Extensions come from the Open VSX registry.

@@ -11,7 +11,21 @@ import { isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { FileChangeFilter, FileChangesEvent, FileChangeType, IFileChange } from '../../common/files.js';
-import { coalesceEvents, reviveFileChanges, parseWatcherPatterns, isFiltered } from '../../common/watcher.js';
+import { coalesceEvents, reviveFileChanges, parseWatcherPatterns, isFiltered, watcherBlocksFolderRename } from '../../common/watcher.js';
+
+suite('Watcher blocks folder rename', () => {
+
+	test('only on Windows, local or remote', () => {
+		assert.strictEqual(watcherBlocksFolderRename(URI.from({ scheme: 'file', path: '/c:/work/node_modules' }), true), true);
+		assert.strictEqual(watcherBlocksFolderRename(URI.from({ scheme: 'file', authority: 'server', path: '/share/node_modules' }), true), true);
+		assert.strictEqual(watcherBlocksFolderRename(URI.from({ scheme: 'vscode-remote', authority: 'ssh', path: '/c:/work/node_modules' }), false), true);
+
+		assert.strictEqual(watcherBlocksFolderRename(URI.from({ scheme: 'file', path: '/home/work/node_modules' }), false), false);
+		assert.strictEqual(watcherBlocksFolderRename(URI.from({ scheme: 'vscode-remote', authority: 'wsl', path: '/home/work/node_modules' }), true), false);
+	});
+
+	ensureNoDisposablesAreLeakedInTestSuite();
+});
 
 class TestFileWatcher extends Disposable {
 	private readonly _onDidFilesChange: Emitter<{ raw: IFileChange[]; event: FileChangesEvent }>;

@@ -5,6 +5,7 @@
 
 import * as nls from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { joinPath } from '../../../../../base/common/resources.js';
 import * as perf from '../../../../../base/common/performance.js';
 import { WorkbenchActionExecutedEvent, WorkbenchActionExecutedClassification } from '../../../../../base/common/actions.js';
 import { memoize } from '../../../../../base/common/decorators.js';
@@ -38,7 +39,8 @@ import { IAsyncDataTreeViewState } from '../../../../../base/browser/ui/tree/asy
 import { FuzzyScore } from '../../../../../base/common/filters.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { IFileService, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
-import { IDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { parseWatcherPatterns, watcherBlocksFolderRename } from '../../../../../platform/files/common/watcher.js';
+import { Disposable, IDisposable, dispose, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Event } from '../../../../../base/common/event.js';
 import { IViewDescriptorService } from '../../../../common/views.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
@@ -206,6 +208,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 	private horizontalScrolling: boolean | undefined;
 
 	private dragHandler!: DelayedDragHandler;
+	private readonly excludedFolderWatchers = new ResourceMap<IDisposable>();
+	private excludedFolderWatchersDisposed = false;
 	private _autoReveal: boolean | 'force' | 'focusNoScroll' = false;
 	private readonly delegate: IExplorerViewContainerDelegate | undefined;
 	private workspaceTitleContainer: HTMLElement | undefined;
@@ -637,6 +641,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			}
 			// Update showing expand / collapse button
 			this.updateAnyCollapsedContext();
+			this.updateExcludedFolderWatchers();
 		}));
 
 		this.updateAnyCollapsedContext();
@@ -667,6 +672,73 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		// Push down config updates to components of viewer
 		if (event && (event.affectsConfiguration('explorer.decorations.colors') || event.affectsConfiguration('explorer.decorations.badges'))) {
 			this.refresh(true);
+		}
+
+		if (event?.affectsConfiguration('files.watcherExclude')) {
+			this.updateExcludedFolderWatchers();
+		}
+	}
+
+	private updateExcludedFolderWatchers(): void {
+		if (!this.tree || this.excludedFolderWatchersDisposed) {
+			return;
+		}
+
+		// Shown folders whose entries `files.watcherExclude` hides from the workspace watcher get a non-recursive watcher each
+		const expandedExcludedFolders = new ResourceMap<ExplorerItem>();
+		for (const root of this.explorerService.roots) {
+			const watcherExclude = this.configurationService.getValue<IFilesConfiguration>({ resource: root.resource }).files?.watcherExclude ?? {};
+			const excludes = parseWatcherPatterns(root.resource.fsPath, Object.keys(watcherExclude).filter(key => key && watcherExclude[key] === true), this.uriIdentityService.extUri.ignorePathCasing(root.resource));
+			const visit = (item: ExplorerItem) => {
+				if (!item.isDirectory || !this.isFolderExpanded(item)) {
+					return; // entries of a collapsed folder are not shown
+				}
+				// The watcher drops events of the entries in a folder, so test a path inside it
+				if (excludes.some(pattern => pattern(joinPath(item.resource, 'entry').fsPath))) {
+					expandedExcludedFolders.set(item.resource, item);
+				}
+				for (const child of item.children.values()) {
+					visit(child);
+				}
+			};
+			visit(root);
+		}
+
+		for (const [resource, watcher] of this.excludedFolderWatchers) {
+			if (!expandedExcludedFolders.has(resource)) {
+				dispose(watcher);
+				this.excludedFolderWatchers.delete(resource);
+			}
+		}
+
+		// Reading a folder again drops the entry whose name is being typed; the refresh after editing gets here again
+		if (this.explorerService.isEditable(undefined)) {
+			return;
+		}
+
+		for (const [resource, item] of expandedExcludedFolders) {
+			if (!this.excludedFolderWatchers.has(resource)) {
+				// Where a watcher would block renaming a parent folder, the refresh on window focus has to do
+				this.excludedFolderWatchers.set(resource, watcherBlocksFolderRename(resource) ? Disposable.None : this.fileService.watch(resource));
+
+				// Entries cached while the folder was not watched may be old, so read them again
+				if (item.isDirectoryResolved && this.isBodyVisible()) {
+					item.forgetChildren();
+					this.refresh(false, item, false);
+				}
+			}
+		}
+	}
+
+	private isFolderExpanded(item: ExplorerItem): boolean {
+		if (item === this.tree.getInput()) {
+			return true;
+		}
+
+		try {
+			return this.tree.hasNode(item) && !this.tree.isCollapsed(item);
+		} catch {
+			return false; // the tree may not have caught up yet, see tryGetRelativeTop
 		}
 	}
 
@@ -821,7 +893,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		}
 
 		const toRefresh = item || this.tree.getInput();
-		return this.tree.updateChildren(toRefresh, recursive, !!item);
+		// Entries that were gone while being read again lost their watcher, and folders may be gone for good
+		return this.tree.updateChildren(toRefresh, recursive, !!item).then(() => this.updateExcludedFolderWatchers());
 	}
 
 	override getOptimalWidth(): number {
@@ -896,6 +969,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 			if (initialInputSetup) {
 				perf.mark('code/didResolveExplorer');
 			}
+			this.updateExcludedFolderWatchers();
 		});
 
 		this.progressService.withProgress({
@@ -1081,6 +1155,9 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 	override dispose(): void {
 		this.dragHandler?.dispose();
+		this.excludedFolderWatchersDisposed = true;
+		dispose(this.excludedFolderWatchers.values());
+		this.excludedFolderWatchers.clear();
 		super.dispose();
 	}
 }

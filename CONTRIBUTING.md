@@ -4,7 +4,7 @@ Thanks for your interest! Remnants is a personal, AI-free build derived from [Co
 
 ## Before you start
 
-Remnants intentionally **removes** built-in AI (Copilot, chat, agents, voice), telemetry, and Microsoft account integrations. Please don't open PRs that re-add those; they're out of scope by design. Bug fixes, editor improvements, performance, and quality-of-life changes are all fair game.
+Remnants intentionally **removes** built-in AI (Copilot, chat, agents, voice), telemetry, and the sign-in prompts in the title bar and status bar. Please don't open PRs that re-add those; they're out of scope by design. The GitHub and Microsoft sign-ins themselves still ship. Bug fixes, editor improvements, performance, and quality-of-life changes are all fair game.
 
 ## Reporting issues
 
@@ -30,7 +30,7 @@ For day-to-day work, `npm run watch` gives an incremental build.
 
 ## Before submitting a pull request
 
-1. **Type-check**: `npm run typecheck-client` must pass with no errors. This is the same gate CI runs.
+1. **Type-check**: `npm run typecheck-client` must pass with no errors. It is one of several gates CI runs; `.github/workflows/ci.yml` lists the others.
 2. **Match the existing style**: the codebase uses **tabs**, PascalCase for types/enums, camelCase for functions/variables, and double quotes only for user-facing (localized) strings. See the upstream [coding guidelines](https://github.com/microsoft/vscode/wiki/Coding-Guidelines) for the full conventions.
 3. **Keep commits focused** with clear messages.
 4. **Don't commit build output**: `out/`, `.build/`, and `node_modules/` are ignored; keep them that way.

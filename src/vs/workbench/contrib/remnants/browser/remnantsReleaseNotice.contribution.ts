@@ -3,7 +3,6 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { mainWindow } from '../../../../base/browser/window.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -40,7 +39,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 // for days still checks once a day.
 const GATE_INTERVAL = 60 * 60 * 1000;
 
-class RemnantsReleaseNotice extends Disposable implements IWorkbenchContribution {
+export class RemnantsReleaseNotice extends Disposable implements IWorkbenchContribution {
 
 	static readonly ID = 'workbench.contrib.remnantsReleaseNotice';
 
@@ -67,7 +66,7 @@ class RemnantsReleaseNotice extends Disposable implements IWorkbenchContribution
 		}));
 
 		const timer = this._register(new IntervalTimer());
-		timer.cancelAndSet(() => this.checkIfDue(site), GATE_INTERVAL, mainWindow);
+		timer.cancelAndSet(() => this.checkIfDue(site), GATE_INTERVAL);
 
 		this.checkIfDue(site);
 	}

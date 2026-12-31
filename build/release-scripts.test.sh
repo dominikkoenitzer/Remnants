@@ -15,7 +15,7 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # Stand-in gh. $GH_STATE is none, draft, published or broken; $GH_ASSETS lists the
-# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_LATEST is the tag of the latest
+# release's assets, one a line, a time after the name if it matters; $GH_NOTES is its notes; $GH_TARGET is the commit it was started on; $GH_LATEST is the tag of the latest
 # release, empty for none or broken; $GH_SUMS is the release's SHA256SUMS, if
 # it has one; $GH_STATE signedout is a gh without a token; $GH_CUT is fault, empty,
 # cut or line for a download that goes wrong; every call is appended to $GH_LOG,
@@ -80,6 +80,7 @@ if [ "$1 $2" = "release view" ]; then
 	fi
 	case "$*" in
 	*isDraft*) if [ "$GH_STATE" = "draft" ]; then echo true; else echo false; fi ;;
+	*targetCommitish*) echo "$GH_TARGET" ;;
 	*updatedAt*) awk '{ print ($2 ? $2 : "2026-01-01T00:00:00Z") " " $1 }' "$GH_ASSETS" ;;
 	*assets*) cut -d' ' -f1 "$GH_ASSETS" ;;
 	*body*) echo "$GH_NOTES" ;;
@@ -113,7 +114,7 @@ check() {
 # A dist folder holding the named assets, and a release state for gh.
 setup() {
 	GH_STATE=$1
-	export GH_STATE GH_NOTES="Publishing." GH_LATEST=""
+	export GH_STATE GH_NOTES="Publishing." GH_LATEST="" GH_TARGET=abc123
 	shift
 	rm -rf "$work/dist" "$GH_LOG" "$GH_LOG.notes"
 	: > "$GH_ASSETS"
@@ -166,6 +167,25 @@ setup broken "${mac_only[@]}"
 publish
 check "a release that cannot be read stops the run before a second draft is made" \
 	"$status $(calls) $(grep -c 'HTTP 502' "$work/out")" "1  1"
+
+# A draft takes files only from the commit it was started on, so its tag never sits on a commit most files were not built from.
+setup draft "${mac_only[@]}"
+printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a one-platform run on another commit than the draft's uploads nothing" "$status $(calls)" "1 "
+setup draft "${everything[@]}"
+printf '%s\n' "${no_mac[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a run on another commit that rebuilt every platform replaces the files and moves the draft to its commit" "$status $(calls)" \
+	"0 release upload v1.0.0 --clobber;release edit v1.0.0 --target abc123;"
+setup draft "${no_mac[@]}"
+: > "$work/dist/Remnants-darwin-arm64-1.0.0.dmg"
+printf '%s\n' "${everything[@]}" SHA256SUMS > "$GH_ASSETS"
+export GH_TARGET=fed999
+publish
+check "a run on another commit that rebuilt all but one file uploads nothing" "$status $(calls)" "1 "
 
 # finalize-release.sh: the draft goes public last, and takes "latest" only from
 # an older release.
@@ -291,9 +311,9 @@ check "ci.yml has no paths filter that would need release.yml listed" "$(grep -c
 
 # check-release-version.sh: no run over a published version, no suffix.
 version_check() {
-	GH_STATE=$3
-	export GH_STATE
-	if bash "$build/check-release-version.sh" "$1" "$2" > /dev/null 2>&1; then echo pass; else echo stop; fi
+	GH_STATE=$3 GH_TARGET=${4:-abc123}
+	export GH_STATE GH_TARGET
+	if bash "$build/check-release-version.sh" "$1" "$2" abc123 > /dev/null 2>&1; then echo pass; else echo stop; fi
 }
 check "a full run over a published version stops" "$(version_check 1.0.0 all published)" stop
 check "a full run over a new version goes ahead" "$(version_check 1.0.1 all none)" pass
@@ -302,6 +322,8 @@ check "a one-platform run over a published version stops" "$(version_check 1.0.0
 check "a one-platform run over a draft goes ahead" "$(version_check 1.0.0 linux draft)" pass
 check "a version with a suffix stops" "$(version_check 1.0.0-remnants.1 all none)" stop
 check "an unreadable release stops" "$(version_check 1.0.0 all broken)" stop
+check "a one-platform run over a draft started on another commit stops" "$(version_check 1.0.0 macos draft fed999)" stop
+check "a full run over a draft started on another commit goes ahead" "$(version_check 1.0.0 all draft fed999)" pass
 
 # package-tarball.sh: every placeholder is filled. It runs in a copy, because it takes the app from beside the repository.
 mkdir -p "$work/tar/repo/build" "$work/tar/repo/resources" "$work/tar/VSCode-linux-x64" "$work/tar/out"
@@ -544,6 +566,11 @@ for _ in 1 2; do (cd "$work/local" && eval "$sums_line") || true; done
 check "the local checksum line of RELEASING.md writes no line for SHA256SUMS itself" \
 	"$(cd "$work/local/dist" && { grep -c ' SHA256SUMS$' SHA256SUMS; "$real_sum" -c SHA256SUMS > /dev/null && echo verifies; } 2>&1 | tr '\n' ' ')" "0 verifies "
 
+# The publish job needs a passed CI run on the commit, which a docs-only commit gets only when CI is started by hand; the steps in RELEASING.md say so.
+steps=$(sed -n '/^## Cutting a release/,/^### /p' "$build/../RELEASING.md" | sed -n '/^1\. /,/^$/p')
+check "the release steps say how to start the CI run the publish job needs" \
+	"$(grep -c "needs.ci.result == 'success'" "$build/../.github/workflows/release.yml") $(grep -cx '  workflow_dispatch:' "$build/../.github/workflows/ci.yml") $(grep -c 'Actions -> CI -> Run workflow' <<< "$steps")" "1 1 1"
+
 # site.yml: a change to a file outside site/ that the site tests read starts the site job.
 norm() {
 	local IFS=/ part out=()
@@ -692,6 +719,13 @@ chmod +x "$work/noldd/ldd"
 PATH="$work/noldd:$PATH" user_install "$work/home-ldd"
 check "an install goes on when ldd cannot read the app" "$status $(readlink "$HOME/.local/bin/remnants")" \
 	"0 $HOME/.local/lib/remnants/bin/remnants"
+
+# The release notes offer a rootless install, so they name the uninstall command install.sh prints for it.
+user_install "$work/home-notes"
+printed=$(sed -n 's/^  uninstall:  //p' "$work/out")
+printf '%s\n' Remnants-linux-x64-1.0.0.tar.gz > "$work/tar-only"
+check "the release notes give the uninstall command of a rootless install" \
+	"$status $(bash "$build/release-notes.sh" 1.0.0 "$work/tar-only" | grep -cF "\`~${printed#"$HOME"}\`")" "0 1"
 
 if [ "$(id -u)" != 0 ]; then
 	mkdir -p "$work/home-ro/.local/share"
@@ -967,6 +1001,62 @@ user_uninstall
 check "an install over an older one is removed with the older one's files" \
 	"$status $(left_files "$HOME") $(ls -A "$HOME/.local/lib")" "0  "
 
+# An update takes away what the install before it brought and the new tarball lacks, as a deb or rpm upgrade does.
+mkdir -p "$tarball_dir/gone/sub" "$tarball_dir/kept"
+touch "$tarball_dir/gone/sub/package.json" "$tarball_dir/gone/file" "$tarball_dir/kept/old"
+user_install "$work/home-upgrade"
+app_dir="$HOME/.local/lib/remnants"
+echo mine > "$app_dir/kept/mine"
+rm -r "$tarball_dir/gone" "$tarball_dir/kept/old"
+user_install "$work/home-upgrade"
+check "an update removes the files and folders the new version no longer has" \
+	"$status $(ls -A "$app_dir/kept" | tr '\n' ' ')$(ls -d "$app_dir/gone" 2>/dev/null) $(tr '\0' '\n' < "$app_dir/.remnants-files" | grep -c '^gone\|^kept/old$' || true)" "0 mine  0"
+check "and keeps the owner's file in a folder both have" "$(cat "$app_dir/kept/mine")" "mine"
+user_uninstall
+rm -r "$tarball_dir/kept"
+
+mkdir -p "$tarball_dir/gone" "$work/upgrade-else"
+touch "$tarball_dir/gone/file"
+user_install "$work/home-upgrade2"
+app_dir="$HOME/.local/lib/remnants"
+echo mine > "$app_dir/gone/mine"
+echo mine > "$work/upgrade-else/file"
+echo mine > "$work/upgrade-else/keep"
+printf 'linked/file\0../keep\0' >> "$app_dir/.remnants-files"
+ln -s "$work/upgrade-else" "$app_dir/linked"
+echo mine > "$HOME/.local/lib/keep"
+rm -r "$tarball_dir/gone"
+user_install "$work/home-upgrade2"
+check "an update keeps the owner's file in a folder the new version no longer has" \
+	"$status $(ls -A "$app_dir/gone" 2>/dev/null)" "0 mine"
+check "an update deletes nothing through a link or outside the install" \
+	"$(cat "$work/upgrade-else/file" "$work/upgrade-else/keep" "$HOME/.local/lib/keep" | tr '\n' ' ')" "mine mine mine "
+# The list now names paths uninstall.sh refuses, so this install is cleared by hand.
+rm -r "$app_dir" "$HOME/.local/lib/keep"
+
+# The old files go only once the new ones are in, and one that cannot go stops nothing.
+mkdir -p "$tarball_dir/gone"
+touch "$tarball_dir/gone/file"
+user_install "$work/home-upgrade3"
+app_dir="$HOME/.local/lib/remnants"
+rm -r "$tarball_dir/gone"
+mkdir "$work/cut"
+printf '#!/bin/sh\ncase "$1" in -x*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v tar)" > "$work/cut/tar"
+chmod +x "$work/cut/tar"
+PATH="$work/cut:$PATH" user_install "$HOME"
+check "an update cut off before the new files are in keeps the old ones" "$status $(ls -A "$app_dir/gone")" "1 file"
+if [ "$(id -u)" != 0 ]; then
+	mkdir -p "$app_dir/gone"
+	touch "$app_dir/gone/file"
+	chmod 555 "$app_dir/gone"
+	user_install "$HOME"
+	check "an update goes on past an old file it cannot remove, which stays listed" \
+		"$status $(readlink "$HOME/.local/bin/remnants") $(tr '\0' '\n' < "$app_dir/.remnants-files" | grep -cx 'gone/file' || true)" \
+		"0 $app_dir/bin/remnants 1"
+	chmod 755 "$app_dir/gone"
+fi
+user_uninstall
+
 # A user install writes no shell completions, so the owner's own under those names stay.
 user_install "$work/home-completions"
 mkdir -p "$HOME/.local/share/bash-completion/completions" "$HOME/.local/share/zsh/site-functions"
@@ -1100,6 +1190,28 @@ echo mine > "$work/home-own/.local/bin/remnants"
 user_install "$work/home-own"
 check "an install stops at a file of the user's under the launcher's name" \
 	"$status $(cat "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 mine "
+
+# A link of the user's own under that name, to a wrapper of theirs.
+mkdir -p "$work/home-ownlink/.local/bin"
+printf '#!/bin/sh\necho mine\n' > "$work/home-ownlink/wrapper"
+chmod +x "$work/home-ownlink/wrapper"
+ln -s "$work/home-ownlink/wrapper" "$work/home-ownlink/.local/bin/remnants"
+user_install "$work/home-ownlink"
+check "an install stops at a link of the user's under the launcher's name" \
+	"$status $(readlink "$HOME/.local/bin/remnants") $(ls -A "$HOME/.local/lib/remnants" 2> /dev/null)" "1 $HOME/wrapper "
+
+# A link whose target is gone is replaced.
+mkdir -p "$work/home-gone/.local/bin"
+ln -s "$work/home-gone/nowhere" "$work/home-gone/.local/bin/remnants"
+user_install "$work/home-gone"
+check "an install replaces a launcher link that leads nowhere" "$status $("$HOME/.local/bin/remnants")" "0 cli"
+
+# A link into an install made before the list existed, in another folder, is replaced too.
+user_install "$work/home-older"
+rm -f "$HOME/.local/lib/remnants/.remnants-files"
+user_install "$HOME" --prefix "$HOME/new"
+check "an install elsewhere replaces the launcher link of an install from before the list existed" \
+	"$status $(readlink "$HOME/.local/bin/remnants")" "0 $HOME/new/bin/remnants"
 
 # The same over an install made before the list existed.
 user_install "$work/home-before"

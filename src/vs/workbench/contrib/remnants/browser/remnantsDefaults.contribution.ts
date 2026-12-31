@@ -66,7 +66,7 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 		'editor.scrollbar.horizontalScrollbarSize': 10,
 		'workbench.tree.indent': 14,
 
-		// Less background work: dependency and build output folders are not watched,
+		// Less background work: what is in dependency and build output folders is not watched,
 		// search does not follow symlinks, and hovering a package does not fetch
 		// its details online.
 		'files.watcherExclude': {
@@ -76,8 +76,8 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 			'*/.git/objects/**': true,
 			'*/.git/subtree-cache/**': true,
 			'*/.hg/store/**': true,
-			'**/node_modules/**': true,
-			'**/target/**': true,
+			'**/node_modules/*/**': true,
+			'**/target/*/**': true,
 		},
 		'search.followSymlinks': false,
 		'git.blame.statusBarItem.enabled': false,

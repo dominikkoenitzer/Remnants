@@ -500,7 +500,8 @@ ${this.description}
 			return true;
 		}
 
-		return this.type === ExtensionType.System;
+		// The release notes command is registered only when the product has release notes.
+		return this.type === ExtensionType.System && !!this.productService.releaseNotesUrl;
 	}
 
 	async getChangelog(token: CancellationToken): Promise<string> {
@@ -514,7 +515,7 @@ ${this.description}
 			return this.galleryService.getChangelog(this.gallery, token);
 		}
 
-		if (this.type === ExtensionType.System) {
+		if (this.type === ExtensionType.System && this.productService.releaseNotesUrl) {
 			return Promise.resolve(`Please check the [Remnants Release Notes](command:${ShowCurrentReleaseNotesActionId}) for changes to the built-in extensions.`);
 		}
 
