@@ -9,7 +9,8 @@ import { SideBySideEditor, IEditorPane, GroupIdentifier, IUntitledTextResourceEd
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { SideBySideEditorInput } from '../../../common/editor/sideBySideEditorInput.js';
 import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
-import { IFileService, FileOperationEvent, FileOperation, FileChangesEvent, FileChangeType } from '../../../../platform/files/common/files.js';
+import { IFileService, FileOperationEvent, FileOperation, FileChangesEvent, FileChangeType, IFilesConfiguration } from '../../../../platform/files/common/files.js';
+import { parseWatcherPatterns } from '../../../../platform/files/common/watcher.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { URI } from '../../../../base/common/uri.js';
 import { joinPath } from '../../../../base/common/resources.js';
@@ -108,8 +109,14 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 		this._register(this.editorGroupsContainer.onDidAddGroup(group => this.registerGroupListeners(group as IEditorGroupView)));
 		this._register(this.editorsObserver.onDidMostRecentlyActiveEditorsChange(() => this._onDidMostRecentlyActiveEditorsChange.fire()));
 
-		// Out of workspace file watchers
+		// Out of workspace and watcher excluded file watchers
 		this._register(this.onDidVisibleEditorsChange(() => this.handleVisibleEditorsChange()));
+		this._register(this.contextService.onDidChangeWorkspaceFolders(() => this.handleVisibleEditorsChange()));
+		this._register(this.configurationService.onDidChangeConfiguration(e => {
+			if (e.affectsConfiguration('files.watcherExclude')) {
+				this.handleVisibleEditorsChange();
+			}
+		}));
 
 		// File operation events are global; scoped services would process each operation again.
 		if (!this.isScoped) {
@@ -196,7 +203,7 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 
 	//#endregion
 
-	//#region Visible Editors Change: Install file watchers for out of workspace resources that became visible
+	//#region Visible Editors Change: Install file watchers for visible resources that the workspace watcher does not cover
 
 	private readonly activeOutOfWorkspaceWatchers = new ResourceMap<IDisposable>();
 
@@ -210,7 +217,7 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 			]), resource => resource.toString());
 
 			for (const resource of resources) {
-				if (this.fileService.hasProvider(resource) && !this.contextService.isInsideWorkspace(resource)) {
+				if (this.fileService.hasProvider(resource) && (!this.contextService.isInsideWorkspace(resource) || this.isWatcherExcluded(resource))) {
 					visibleOutOfWorkspaceResources.add(resource);
 				}
 			}
@@ -231,6 +238,19 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 				this.activeOutOfWorkspaceWatchers.set(resource, disposable);
 			}
 		}
+	}
+
+	private isWatcherExcluded(resource: URI): boolean {
+		const folder = this.contextService.getWorkspaceFolder(resource);
+		if (!folder) {
+			return false;
+		}
+
+		// Same rules as the workspace watcher: `files.watcherExclude` of the folder, matched on the full path
+		const watcherExclude = this.configurationService.getValue<IFilesConfiguration>({ resource: folder.uri }).files?.watcherExclude ?? {};
+		const excludes = Object.keys(watcherExclude).filter(key => key && watcherExclude[key] === true);
+
+		return parseWatcherPatterns(folder.uri.fsPath, excludes, this.uriIdentityService.extUri.ignorePathCasing(resource)).some(pattern => pattern(resource.fsPath));
 	}
 
 	//#endregion
