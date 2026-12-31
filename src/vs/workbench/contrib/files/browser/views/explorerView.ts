@@ -39,8 +39,8 @@ import { IAsyncDataTreeViewState } from '../../../../../base/browser/ui/tree/asy
 import { FuzzyScore } from '../../../../../base/common/filters.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { IFileService, FileSystemProviderCapabilities } from '../../../../../platform/files/common/files.js';
-import { parseWatcherPatterns } from '../../../../../platform/files/common/watcher.js';
-import { IDisposable, dispose, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { parseWatcherPatterns, watcherBlocksFolderRename } from '../../../../../platform/files/common/watcher.js';
+import { Disposable, IDisposable, dispose, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Event } from '../../../../../base/common/event.js';
 import { IViewDescriptorService } from '../../../../common/views.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
@@ -718,7 +718,8 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 
 		for (const [resource, item] of expandedExcludedFolders) {
 			if (!this.excludedFolderWatchers.has(resource)) {
-				this.excludedFolderWatchers.set(resource, this.fileService.watch(resource));
+				// Where a watcher would block renaming a parent folder, the refresh on window focus has to do
+				this.excludedFolderWatchers.set(resource, watcherBlocksFolderRename(resource) ? Disposable.None : this.fileService.watch(resource));
 
 				// Entries cached while the folder was not watched may be old, so read them again
 				if (item.isDirectoryResolved && this.isBodyVisible()) {

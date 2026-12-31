@@ -10,7 +10,7 @@ import { EditorInput } from '../../../common/editor/editorInput.js';
 import { SideBySideEditorInput } from '../../../common/editor/sideBySideEditorInput.js';
 import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
 import { IFileService, FileOperationEvent, FileOperation, FileChangesEvent, FileChangeType, IFilesConfiguration } from '../../../../platform/files/common/files.js';
-import { parseWatcherPatterns } from '../../../../platform/files/common/watcher.js';
+import { parseWatcherPatterns, watcherBlocksFolderRename } from '../../../../platform/files/common/watcher.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { URI } from '../../../../base/common/uri.js';
 import { joinPath } from '../../../../base/common/resources.js';
@@ -241,6 +241,10 @@ export class EditorService extends Disposable implements EditorServiceImpl {
 	}
 
 	private isWatcherExcluded(resource: URI): boolean {
+		if (watcherBlocksFolderRename(resource)) {
+			return false; // visible text files are read again when the window gets focus
+		}
+
 		const folder = this.contextService.getWorkspaceFolder(resource);
 		if (!folder) {
 			return false;

@@ -7,7 +7,8 @@ import { Event } from '../../../base/common/event.js';
 import { GLOBSTAR, IRelativePattern, parse, ParsedPattern } from '../../../base/common/glob.js';
 import { Disposable, DisposableStore, IDisposable, MutableDisposable } from '../../../base/common/lifecycle.js';
 import { isAbsolute } from '../../../base/common/path.js';
-import { isLinux } from '../../../base/common/platform.js';
+import { isLinux, isWindows } from '../../../base/common/platform.js';
+import { Schemas } from '../../../base/common/network.js';
 import { URI } from '../../../base/common/uri.js';
 import { FileChangeFilter, FileChangeType, IFileChange, isParent } from './files.js';
 
@@ -373,6 +374,13 @@ export function parseWatcherPatterns(path: string, patterns: Array<string | IRel
 	}
 
 	return parsedPatterns;
+}
+
+/**
+ * Windows refuses to rename a folder while a watcher holds anything below it open.
+ */
+export function watcherBlocksFolderRename(resource: URI, onWindows = isWindows): boolean {
+	return (onWindows && resource.scheme === Schemas.file) || /^\/[a-z]:/i.test(resource.path); // the drive letter tells a remote Windows machine
 }
 
 class EventCoalescer {
