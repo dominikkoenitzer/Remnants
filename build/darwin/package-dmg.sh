@@ -29,7 +29,7 @@ fi
 stagedir=$(mktemp -d)
 mount=$(mktemp -d)
 cleanup() {
-	hdiutil detach "$mount" -quiet 2>/dev/null || true
+	hdiutil detach "$mount" -force -quiet 2>/dev/null || true
 	rm -rf "$stagedir" "$mount"
 }
 trap cleanup EXIT
@@ -61,6 +61,7 @@ done
 hdiutil attach "$dmg" -mountpoint "$mount" -nobrowse -quiet
 codesign --verify --deep --strict "$mount/$name_long.app"
 test -L "$mount/Applications"
-hdiutil detach "$mount" -quiet
+# Forced: a scanner still reading in the read-only image must not fail the release.
+hdiutil detach "$mount" -force -quiet
 
 echo "Wrote $dmg ($(du -h "$dmg" | cut -f1))"

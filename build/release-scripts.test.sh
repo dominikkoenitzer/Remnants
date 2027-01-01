@@ -1245,6 +1245,26 @@ status=0
 partial="$odd/keep" bash "$odd/repo/build/linux/package-tarball.sh" x64 1.0.0 "$odd/not-a-folder/out" > /dev/null 2>&1 || status=$?
 check "a failed tarball run leaves the file an inherited partial variable names" "$status $(ls "$odd/keep")" "1 $odd/keep"
 
+# package-dmg.sh with stand-ins for the macOS tools. A scanner reads in the mounted image, so only a
+# forced detach takes it off.
+mkdir -p "$work/mac" "$work/dmg/repo/build/darwin" "$work/dmg/VSCode-darwin-arm64/Remnants.app"
+cp "$build/darwin/package-dmg.sh" "$work/dmg/repo/build/darwin/"
+echo '{ "nameLong": "Remnants" }' > "$work/dmg/repo/product.json"
+printf '#!/bin/sh\ncp -R "$1" "$2"\n' > "$work/mac/ditto"
+printf '#!/bin/sh\nexit 0\n' > "$work/mac/codesign"
+cat > "$work/mac/hdiutil" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+create) echo image > "${!#}" ;;
+attach) mkdir "$4/Remnants.app" && ln -s /Applications "$4/Applications" ;;
+detach) [ "$3" = "-force" ] || exit 16; rm -r "$2/Remnants.app" "$2/Applications" ;;
+esac
+EOF
+chmod +x "$work/mac/"*
+status=0
+PATH="$work/mac:$PATH" bash "$work/dmg/repo/build/darwin/package-dmg.sh" arm64 1.0.0 "$work/dmg/out" > /dev/null 2>&1 || status=$?
+check "a disk image another program still reads is finished" "$status $(ls "$work/dmg/out")" "0 Remnants-darwin-arm64-1.0.0.dmg"
+
 export HOME=$real_home
 
 exit "$failed"
