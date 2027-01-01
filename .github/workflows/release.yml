@@ -216,6 +216,30 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      # The app registers itself for remnants: links at its first start, which
+      # needs a desktop, so the entry is written by hand here. The uninstall
+      # removes its own entry and leaves one that names another copy.
+      - name: Uninstall it and check the link entry
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $installer = Resolve-Path "dist/RemnantsUserSetup-x64.exe"
+          $root = Join-Path $env:LOCALAPPDATA "Programs/Remnants"
+          $key = 'HKCU:/Software/Classes/remnants'
+          foreach ($exe in @((Resolve-Path (Join-Path $root "Remnants.exe")).Path, 'C:\Other\Remnants.exe')) {
+            if (-not (Test-Path (Join-Path $root "unins000.exe"))) {
+              Start-Process $installer -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/MERGETASKS=!runcode'
+            }
+            New-Item "$key/shell/open/command" -Force -Value "`"$exe`" --open-url -- `"%1`"" | Out-Null
+            Start-Process (Join-Path $root "unins000.exe") -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+            foreach ($i in 1..60) { if (Test-Path (Join-Path $root "unins000.exe")) { Start-Sleep -Seconds 1 } }
+            if (Test-Path (Join-Path $root "Remnants.exe")) { throw "The uninstall left the program." }
+            $own = $exe.StartsWith($env:LOCALAPPDATA)
+            if ((Test-Path $key) -eq $own) { throw "After the uninstall the link entry for $exe is $(if ($own) { 'still there' } else { 'gone' })." }
+          }
+          Remove-Item $key -Recurse
+          "The uninstall removes its own link entry only"
+
       # The machine-wide installer and the plain archive are built after the
       # per-user installer is safely uploaded, so a failure here cannot cost the
       # release the asset that already passed its smoke test. The archive is for

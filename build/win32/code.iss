@@ -1924,6 +1924,22 @@ begin
     Result := OrigPath + ';' + VSCode
 end;
 
+// The app registers itself for its links when it starts; another copy may have taken them over since.
+procedure RemoveLinkHandler();
+var
+  Key: string;
+  Command: string;
+  Exe: string;
+begin
+  Key := 'Software\Classes\{#UrlProtocol}';
+  Exe := '"' + ExpandConstant('{app}\{#ExeBasename}.exe') + '"';
+  if RegQueryStringValue(HKCU, Key + '\shell\open\command', '', Command) then begin
+    if CompareText(Copy(Command, 1, Length(Exe)), Exe) = 0 then begin
+      RegDeleteKeyIncludingSubkeys(HKCU, Key);
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Path: string;
@@ -1939,6 +1955,7 @@ begin
 #ifdef AppxPackageName
   RemoveAppxPackage();
 #endif
+  RemoveLinkHandler();
   if not RegQueryStringValue({#EnvironmentRootKey}, '{#EnvironmentKey}', 'Path', Path)
   then begin
     exit;

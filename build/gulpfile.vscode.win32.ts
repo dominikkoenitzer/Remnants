@@ -92,6 +92,7 @@ function buildWin32Setup(arch: string, target: string): task.CallbackTask {
 			NameVersion: product.win32NameVersion + (target === 'user' ? ' (User)' : ''),
 			ExeBasename: product.nameShort,
 			RegValueName: product.win32RegValueName,
+			UrlProtocol: product.urlProtocol,
 			ShellNameShort: product.win32ShellNameShort,
 			AppMutex: product.win32MutexName,
 			TunnelMutex: product.win32TunnelMutex,
