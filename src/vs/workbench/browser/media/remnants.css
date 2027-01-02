@@ -134,6 +134,12 @@
 	opacity: 0.75;
 }
 
+/* macOS: keep the left end free for the window buttons; an auxiliary window copies the main window's 'fullscreen' class, so it always does. */
+.monaco-workbench.mac:not(.web):not(.fullscreen) .part.titlebar > .titlebar-container:not(:has(> .titlebar-right > .window-controls-container)) > .titlebar-left,
+.monaco-workbench.mac:not(.web) .part.titlebar:not([id="workbench.parts.titlebar"]) > .titlebar-container:not(:has(> .titlebar-right > .window-controls-container)) > .titlebar-left {
+	min-width: 70px;
+}
+
 /* Empty editor: a small shard above the shortcut hints instead of one large mark */
 .monaco-workbench .part.editor > .content .editor-group-container > .editor-group-watermark-wrapper .editor-group-watermark .letterpress {
 	max-width: 96px;
