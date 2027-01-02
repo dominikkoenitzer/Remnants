@@ -164,7 +164,8 @@
 	opacity: 0.6;
 }
 
-.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="remnants.dock."]:hover > .statusbar-item-label {
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="remnants.dock."]:hover > .statusbar-item-label,
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item[id^="remnants.dock."]:focus-within > .statusbar-item-label {
 	opacity: 1;
 }
 
