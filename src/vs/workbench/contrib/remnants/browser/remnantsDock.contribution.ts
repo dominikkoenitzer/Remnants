@@ -8,13 +8,14 @@ import { themeColorFromId } from '../../../../base/common/themables.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerColor } from '../../../../platform/theme/common/colorUtils.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { IViewDescriptorService, ViewContainerLocation } from '../../../common/views.js';
+import { Extensions as ViewExtensions, IViewDescriptorService, IViewsRegistry, ViewContainerLocation } from '../../../common/views.js';
 import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../services/panecomposite/browser/panecomposite.js';
 import { IStatusbarEntry, IStatusbarEntryAccessor, IStatusbarService, StatusbarAlignment } from '../../../services/statusbar/browser/statusbar.js';
-import { dockPanelSwitchAccessibility, dockViewSwitchAccessibility } from '../common/remnantsDock.js';
+import { dockPanelSwitchAccessibility, dockTarget, dockViewSwitchAccessibility } from '../common/remnantsDock.js';
 
 // Remnants dock: the activity bar is hidden by default, so the status bar carries
 // the view switches instead. Left: the side bar views. Right: terminal and settings.
@@ -46,6 +47,13 @@ const SIDE_BAR_VIEWS: readonly IDockView[] = [
 const TOGGLE_SIDE_BAR_VIEW = 'remnants.dock.toggleSideBarView';
 const TOGGLE_PANEL = 'remnants.dock.togglePanel';
 
+// A view can also be dragged out of its container on its own, which leaves that container empty and unopenable.
+function containerOf(viewDescriptorService: IViewDescriptorService, containerId: string): string {
+	const container = viewDescriptorService.getViewContainerById(containerId);
+	const views = container ? Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry).getViews(container) : [];
+	return dockTarget(containerId, views.map(view => viewDescriptorService.getViewContainerByViewId(view.id)?.id));
+}
+
 // A view can be moved to the panel or the secondary side bar, so ask where it is now.
 function locationOf(viewDescriptorService: IViewDescriptorService, containerId: string): ViewContainerLocation {
 	const container = viewDescriptorService.getViewContainerById(containerId);
@@ -57,13 +65,15 @@ function isShowing(layoutService: IWorkbenchLayoutService, paneCompositeService:
 		&& paneCompositeService.getActivePaneComposite(location)?.getId() === containerId;
 }
 
-CommandsRegistry.registerCommand(TOGGLE_SIDE_BAR_VIEW, async (accessor: ServicesAccessor, containerId: unknown) => {
-	if (typeof containerId !== 'string') {
+CommandsRegistry.registerCommand(TOGGLE_SIDE_BAR_VIEW, async (accessor: ServicesAccessor, viewId: unknown) => {
+	if (typeof viewId !== 'string') {
 		return;
 	}
 	const layoutService = accessor.get(IWorkbenchLayoutService);
 	const paneCompositeService = accessor.get(IPaneCompositePartService);
-	const location = locationOf(accessor.get(IViewDescriptorService), containerId);
+	const viewDescriptorService = accessor.get(IViewDescriptorService);
+	const containerId = containerOf(viewDescriptorService, viewId);
+	const location = locationOf(viewDescriptorService, containerId);
 	if (isShowing(layoutService, paneCompositeService, location, containerId)) {
 		layoutService.setPartHidden(true, paneCompositeService.getPartId(location));
 	} else {
@@ -110,13 +120,15 @@ export class RemnantsDockContribution extends Disposable implements IWorkbenchCo
 		this._register(this.layoutService.onDidChangePartVisibility(() => this.refresh()));
 		this._register(this.paneCompositeService.onDidPaneCompositeOpen(() => this.refresh()));
 		this._register(this.paneCompositeService.onDidPaneCompositeClose(() => this.refresh()));
+		this._register(this.viewDescriptorService.onDidChangeContainer(() => this.refresh()));
 		this.refresh();
 	}
 
 	private refresh(): void {
 		for (const view of SIDE_BAR_VIEWS) {
-			const location = locationOf(this.viewDescriptorService, view.containerId);
-			this.sideBarEntries.get(view.containerId)?.update(this.sideBarEntry(view, isShowing(this.layoutService, this.paneCompositeService, location, view.containerId)));
+			const containerId = containerOf(this.viewDescriptorService, view.containerId);
+			const location = locationOf(this.viewDescriptorService, containerId);
+			this.sideBarEntries.get(view.containerId)?.update(this.sideBarEntry(view, isShowing(this.layoutService, this.paneCompositeService, location, containerId)));
 		}
 		this.panelEntry.update(this.panelEntryFor(this.layoutService.isVisible(Parts.PANEL_PART)));
 	}

@@ -5,10 +5,25 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { dockPanelSwitchAccessibility, dockViewSwitchAccessibility } from '../../common/remnantsDock.js';
+import { dockPanelSwitchAccessibility, dockTarget, dockViewSwitchAccessibility } from '../../common/remnantsDock.js';
 
 suite('remnantsDock', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	suite('dockTarget', () => {
+
+		test('a container that keeps one of its views stays the target', () => {
+			assert.strictEqual(dockTarget('own', ['other', 'own']), 'own');
+		});
+
+		test('an emptied container gives way to the one its first view went to', () => {
+			assert.strictEqual(dockTarget('own', [undefined, 'first', 'second']), 'first');
+		});
+
+		test('a container without views is its own target', () => {
+			assert.strictEqual(dockTarget('own', []), 'own');
+		});
+	});
 
 	suite('dockViewSwitchAccessibility', () => {
 

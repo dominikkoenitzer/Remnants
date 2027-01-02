@@ -8,7 +8,8 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
-import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
+import { Registry } from '../../../../../platform/registry/common/platform.js';
+import { Extensions as ViewExtensions, IViewDescriptor, IViewDescriptorService, IViewsRegistry, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../../services/panecomposite/browser/panecomposite.js';
 import { IStatusbarEntry, IStatusbarService } from '../../../../services/statusbar/browser/statusbar.js';
@@ -31,9 +32,18 @@ suite('RemnantsDock', () => {
 	let viewDescriptorService: IViewDescriptorService;
 	let statusbarService: IStatusbarService;
 	let accessor: ServicesAccessor;
+	let containers: Map<string, ViewContainer>;
+	let viewHolders: Map<string, string>;
+	let onDidChangeContainer: Emitter<void>;
 
 	const partOf = (location: ViewContainerLocation) => location === ViewContainerLocation.Panel ? Parts.PANEL_PART : location === ViewContainerLocation.AuxiliaryBar ? Parts.AUXILIARYBAR_PART : Parts.SIDEBAR_PART;
 	const locationOf = (part: string) => [ViewContainerLocation.Sidebar, ViewContainerLocation.Panel, ViewContainerLocation.AuxiliaryBar].find(location => partOf(location) === part)!;
+
+	const containerFor = (id: string) => {
+		const container = containers.get(id) ?? { id } as ViewContainer;
+		containers.set(id, container);
+		return container;
+	};
 
 	setup(() => {
 		visibleParts = new Set([Parts.SIDEBAR_PART]);
@@ -45,6 +55,9 @@ suite('RemnantsDock', () => {
 		active = new Map([[ViewContainerLocation.Sidebar, EXPLORER], [ViewContainerLocation.Panel, undefined], [ViewContainerLocation.AuxiliaryBar, undefined]]);
 		locations = new Map();
 		entries = new Map();
+		containers = new Map();
+		viewHolders = new Map();
+		onDidChangeContainer = disposables.add(new Emitter<void>());
 
 		const onDidChangePartVisibility = disposables.add(new Emitter<void>());
 		const onDidPaneCompositeOpen = disposables.add(new Emitter<void>());
@@ -88,7 +101,9 @@ suite('RemnantsDock', () => {
 			onDidPaneCompositeClose: onDidPaneCompositeClose.event,
 		} as unknown as IPaneCompositePartService;
 		viewDescriptorService = {
-			getViewContainerById: (id: string) => ({ id }) as ViewContainer,
+			getViewContainerById: containerFor,
+			getViewContainerByViewId: (id: string) => viewHolders.has(id) ? containerFor(viewHolders.get(id)!) : null,
+			onDidChangeContainer: onDidChangeContainer.event,
 			getViewContainerLocation: (container: ViewContainer) => locations.get(container.id) ?? ViewContainerLocation.Sidebar,
 		} as unknown as IViewDescriptorService;
 		statusbarService = {
@@ -157,6 +172,35 @@ suite('RemnantsDock', () => {
 			assert.ok(visibleParts.has(Parts.SIDEBAR_PART), 'the side bar is left alone');
 		});
 	}
+
+	test('a view dragged out of its container on its own is switched where it went', async () => {
+		const view = { id: 'test.dock.searchView' } as IViewDescriptor;
+		const registry = Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry);
+		const moved = 'workbench.views.service.auxiliarybar.1';
+		registry.registerViews([view], containerFor(SEARCH));
+		try {
+			viewHolders.set(view.id, SEARCH);
+			start();
+			await click(SEARCH);
+			assert.ok(lit('search'));
+
+			registered.get(ViewContainerLocation.Sidebar)!.delete(SEARCH);
+			registered.get(ViewContainerLocation.AuxiliaryBar)!.add(moved);
+			locations.set(moved, ViewContainerLocation.AuxiliaryBar);
+			viewHolders.set(view.id, moved);
+			onDidChangeContainer.fire();
+			assert.ok(!lit('search'), 'the emptied container does not light the switch');
+
+			await click(SEARCH);
+			assert.strictEqual(active.get(ViewContainerLocation.AuxiliaryBar), moved);
+			assert.ok(lit('search'));
+			await click(SEARCH);
+			assert.ok(!visibleParts.has(Parts.AUXILIARYBAR_PART));
+			assert.ok(!lit('search'));
+		} finally {
+			registry.deregisterViews([view], containerFor(SEARCH));
+		}
+	});
 
 	test('two moved views take turns in the secondary side bar', async () => {
 		move(SEARCH, ViewContainerLocation.AuxiliaryBar);
