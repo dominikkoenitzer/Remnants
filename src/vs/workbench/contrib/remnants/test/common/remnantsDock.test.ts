@@ -22,11 +22,12 @@ suite('remnantsDock', () => {
 		setup(() => registry.registerViews(views, own));
 		teardown(() => registry.deregisterViews(views, own));
 
-		function moved(holders: ViewContainer[], active: boolean[]): string | undefined {
+		function moved(holders: ViewContainer[], active: boolean[], hidden: boolean[] = []): string | undefined {
+			const activeIn = (container: ViewContainer) => views.filter((_, index) => holders[index] === container && active[index]);
 			return movedView({
 				getViewContainerById: (id: string) => id === own.id ? own : null,
 				getViewContainerByViewId: (id: string) => holders[views.findIndex(view => view.id === id)],
-				getViewContainerModel: (container: ViewContainer) => ({ activeViewDescriptors: views.filter((_, index) => holders[index] === container && active[index]) }),
+				getViewContainerModel: (container: ViewContainer) => ({ activeViewDescriptors: activeIn(container), visibleViewDescriptors: activeIn(container).filter(view => !hidden[views.indexOf(view)]) }),
 			} as unknown as IViewDescriptorService, own.id);
 		}
 
@@ -36,6 +37,14 @@ suite('remnantsDock', () => {
 
 		test('a view left behind that is turned off does not keep the switch', () => {
 			assert.strictEqual(moved([other, own], [true, false]), views[0].id);
+		});
+
+		test('a view left behind that the user has hidden does not keep the switch', () => {
+			assert.strictEqual(moved([other, own], [true, true], [false, true]), views[0].id);
+		});
+
+		test('a moved view that the user has hidden where it went is still the one to open', () => {
+			assert.strictEqual(moved([other, other], [true, false], [true, false]), views[0].id);
 		});
 
 		test('a moved view that is turned off is passed over', () => {

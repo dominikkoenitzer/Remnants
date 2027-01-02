@@ -129,7 +129,10 @@ export class RemnantsDockContribution extends Disposable implements IWorkbenchCo
 		for (const { containerId } of SIDE_BAR_VIEWS) {
 			const container = this.viewDescriptorService.getViewContainerById(containerId);
 			if (container) {
-				this._register(this.viewDescriptorService.getViewContainerModel(container).onDidChangeActiveViewDescriptors(() => this.refresh()));
+				const model = this.viewDescriptorService.getViewContainerModel(container);
+				this._register(model.onDidChangeActiveViewDescriptors(() => this.refresh()));
+				this._register(model.onDidAddVisibleViewDescriptors(() => this.refresh()));
+				this._register(model.onDidRemoveVisibleViewDescriptors(() => this.refresh()));
 			}
 		}
 		this.refresh();

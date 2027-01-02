@@ -36,9 +36,11 @@ suite('RemnantsDock', () => {
 	let containers: Map<string, ViewContainer>;
 	let viewHolders: Map<string, string>;
 	let inactiveViews: Set<string>;
+	let hiddenViews: Set<string>;
 	let collapsed: Set<string>;
 	let onDidChangeContainer: Emitter<void>;
 	let onDidChangeActiveViews: Emitter<void>;
+	let onDidChangeVisibleViews: Emitter<void>;
 	let viewsService: IViewsService;
 
 	const partOf = (location: ViewContainerLocation) => location === ViewContainerLocation.Panel ? Parts.PANEL_PART : location === ViewContainerLocation.AuxiliaryBar ? Parts.AUXILIARYBAR_PART : Parts.SIDEBAR_PART;
@@ -65,9 +67,11 @@ suite('RemnantsDock', () => {
 		containers = new Map();
 		viewHolders = new Map();
 		inactiveViews = new Set();
+		hiddenViews = new Set();
 		collapsed = new Set();
 		onDidChangeContainer = disposables.add(new Emitter<void>());
 		onDidChangeActiveViews = disposables.add(new Emitter<void>());
+		onDidChangeVisibleViews = disposables.add(new Emitter<void>());
 
 		const onDidChangePartVisibility = disposables.add(new Emitter<void>());
 		const onDidPaneCompositeOpen = disposables.add(new Emitter<void>());
@@ -115,7 +119,10 @@ suite('RemnantsDock', () => {
 			getViewContainerByViewId: (id: string) => viewHolders.has(id) ? containerFor(viewHolders.get(id)!) : null,
 			getViewContainerModel: (container: ViewContainer) => ({
 				activeViewDescriptors: viewsIn(container.id).filter(id => !inactiveViews.has(id)).map(id => ({ id })),
+				visibleViewDescriptors: viewsIn(container.id).filter(id => !inactiveViews.has(id) && !hiddenViews.has(id)).map(id => ({ id })),
 				onDidChangeActiveViewDescriptors: onDidChangeActiveViews.event,
+				onDidAddVisibleViewDescriptors: onDidChangeVisibleViews.event,
+				onDidRemoveVisibleViewDescriptors: onDidChangeVisibleViews.event,
 			}),
 			onDidChangeContainer: onDidChangeContainer.event,
 			getViewContainerLocation: (container: ViewContainer) => locations.get(container.id) ?? ViewContainerLocation.Sidebar,
@@ -266,6 +273,24 @@ suite('RemnantsDock', () => {
 		await click(SCM);
 		assert.strictEqual(active.get(ViewContainerLocation.Sidebar), SCM);
 		assert.ok(lit('source-control'));
+	}));
+
+	test('a view left behind that the user has hidden does not keep the switch, and gets it back when shown', () => withViews(SCM, ['test.dock.changes', 'test.dock.graph'], async () => {
+		viewHolders.set('test.dock.changes', 'workbench.panel.terminal');
+		locations.set('workbench.panel.terminal', ViewContainerLocation.Panel);
+		hiddenViews.add('test.dock.graph');
+		start();
+
+		await click(SCM);
+		assert.strictEqual(active.get(ViewContainerLocation.Panel), 'workbench.panel.terminal');
+		assert.strictEqual(active.get(ViewContainerLocation.Sidebar), EXPLORER, 'the empty container stays shut');
+		assert.ok(lit('source-control'));
+
+		hiddenViews.delete('test.dock.graph');
+		onDidChangeVisibleViews.fire();
+		assert.ok(!lit('source-control'), 'the own container is closed');
+		await click(SCM);
+		assert.strictEqual(active.get(ViewContainerLocation.Sidebar), SCM);
 	}));
 
 	test('a view that shares the container of another one is switched alone', () => withViews(SEARCH, ['test.dock.search'], () => withViews(EXPLORER, ['test.dock.files'], async () => {

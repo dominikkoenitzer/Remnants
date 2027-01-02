@@ -4,21 +4,20 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { Extensions as ViewExtensions, IViewDescriptorService, IViewsRegistry, ViewContainer } from '../../../common/views.js';
+import { Extensions as ViewExtensions, IViewDescriptorService, IViewsRegistry } from '../../../common/views.js';
 
 /**
  * The view a switch acts on once its own container has nothing left to show: the first of its views that is active elsewhere.
- * Undefined while the container itself can be opened.
+ * A view the user has hidden shows nothing, so it does not count. Undefined while the container itself has something to show.
  */
 export function movedView(viewDescriptorService: IViewDescriptorService, containerId: string): string | undefined {
-	const isActiveIn = (container: ViewContainer, viewId?: string) => viewDescriptorService.getViewContainerModel(container).activeViewDescriptors.some(view => viewId === undefined || view.id === viewId);
 	const own = viewDescriptorService.getViewContainerById(containerId);
-	if (!own || isActiveIn(own)) {
+	if (!own || viewDescriptorService.getViewContainerModel(own).visibleViewDescriptors.length) {
 		return undefined;
 	}
 	return Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry).getViews(own).find(view => {
 		const holder = viewDescriptorService.getViewContainerByViewId(view.id);
-		return holder && holder !== own && isActiveIn(holder, view.id);
+		return holder && holder !== own && viewDescriptorService.getViewContainerModel(holder).activeViewDescriptors.some(({ id }) => id === view.id);
 	})?.id;
 }
 
