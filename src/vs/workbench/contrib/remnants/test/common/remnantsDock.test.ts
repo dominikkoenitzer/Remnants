@@ -5,23 +5,45 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { dockPanelSwitchAccessibility, dockTarget, dockViewSwitchAccessibility } from '../../common/remnantsDock.js';
+import { Registry } from '../../../../../platform/registry/common/platform.js';
+import { Extensions as ViewExtensions, IViewDescriptor, IViewDescriptorService, IViewsRegistry, ViewContainer } from '../../../../common/views.js';
+import { dockPanelSwitchAccessibility, dockViewSwitchAccessibility, movedView } from '../../common/remnantsDock.js';
 
 suite('remnantsDock', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	suite('dockTarget', () => {
+	suite('movedView', () => {
 
-		test('a container that keeps one of its views stays the target', () => {
-			assert.strictEqual(dockTarget('own', ['other', 'own']), 'own');
+		const own = { id: 'test.movedView.own' } as ViewContainer;
+		const other = { id: 'test.movedView.other' } as ViewContainer;
+		const views = ['first', 'second'].map(name => ({ id: `test.movedView.${name}` }) as IViewDescriptor);
+		const registry = Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry);
+
+		setup(() => registry.registerViews(views, own));
+		teardown(() => registry.deregisterViews(views, own));
+
+		function moved(holders: ViewContainer[], active: boolean[]): string | undefined {
+			return movedView({
+				getViewContainerById: (id: string) => id === own.id ? own : null,
+				getViewContainerByViewId: (id: string) => holders[views.findIndex(view => view.id === id)],
+				getViewContainerModel: (container: ViewContainer) => ({ activeViewDescriptors: views.filter((_, index) => holders[index] === container && active[index]) }),
+			} as unknown as IViewDescriptorService, own.id);
+		}
+
+		test('a container that can show one of its views is switched itself', () => {
+			assert.strictEqual(moved([other, own], [true, true]), undefined);
 		});
 
-		test('an emptied container gives way to the one its first view went to', () => {
-			assert.strictEqual(dockTarget('own', [undefined, 'first', 'second']), 'first');
+		test('a view left behind that is turned off does not keep the switch', () => {
+			assert.strictEqual(moved([other, own], [true, false]), views[0].id);
 		});
 
-		test('a container without views is its own target', () => {
-			assert.strictEqual(dockTarget('own', []), 'own');
+		test('a moved view that is turned off is passed over', () => {
+			assert.strictEqual(moved([other, other], [false, true]), views[1].id);
+		});
+
+		test('nothing is moved when the container only has nothing to show', () => {
+			assert.strictEqual(moved([own, own], [false, false]), undefined);
 		});
 	});
 

@@ -13,6 +13,7 @@ import { Extensions as ViewExtensions, IViewDescriptor, IViewDescriptorService, 
 import { IWorkbenchLayoutService, Parts } from '../../../../services/layout/browser/layoutService.js';
 import { IPaneCompositePartService } from '../../../../services/panecomposite/browser/panecomposite.js';
 import { IStatusbarEntry, IStatusbarService } from '../../../../services/statusbar/browser/statusbar.js';
+import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { RemnantsDockContribution } from '../../browser/remnantsDock.contribution.js';
 
 const EXPLORER = 'workbench.view.explorer';
@@ -34,7 +35,11 @@ suite('RemnantsDock', () => {
 	let accessor: ServicesAccessor;
 	let containers: Map<string, ViewContainer>;
 	let viewHolders: Map<string, string>;
+	let inactiveViews: Set<string>;
+	let collapsed: Set<string>;
 	let onDidChangeContainer: Emitter<void>;
+	let onDidChangeActiveViews: Emitter<void>;
+	let viewsService: IViewsService;
 
 	const partOf = (location: ViewContainerLocation) => location === ViewContainerLocation.Panel ? Parts.PANEL_PART : location === ViewContainerLocation.AuxiliaryBar ? Parts.AUXILIARYBAR_PART : Parts.SIDEBAR_PART;
 	const locationOf = (part: string) => [ViewContainerLocation.Sidebar, ViewContainerLocation.Panel, ViewContainerLocation.AuxiliaryBar].find(location => partOf(location) === part)!;
@@ -44,6 +49,8 @@ suite('RemnantsDock', () => {
 		containers.set(id, container);
 		return container;
 	};
+
+	const viewsIn = (containerId: string) => [...viewHolders].filter(([, holder]) => holder === containerId).map(([id]) => id);
 
 	setup(() => {
 		visibleParts = new Set([Parts.SIDEBAR_PART]);
@@ -57,7 +64,10 @@ suite('RemnantsDock', () => {
 		entries = new Map();
 		containers = new Map();
 		viewHolders = new Map();
+		inactiveViews = new Set();
+		collapsed = new Set();
 		onDidChangeContainer = disposables.add(new Emitter<void>());
+		onDidChangeActiveViews = disposables.add(new Emitter<void>());
 
 		const onDidChangePartVisibility = disposables.add(new Emitter<void>());
 		const onDidPaneCompositeOpen = disposables.add(new Emitter<void>());
@@ -103,9 +113,34 @@ suite('RemnantsDock', () => {
 		viewDescriptorService = {
 			getViewContainerById: containerFor,
 			getViewContainerByViewId: (id: string) => viewHolders.has(id) ? containerFor(viewHolders.get(id)!) : null,
+			getViewContainerModel: (container: ViewContainer) => ({
+				activeViewDescriptors: viewsIn(container.id).filter(id => !inactiveViews.has(id)).map(id => ({ id })),
+				onDidChangeActiveViewDescriptors: onDidChangeActiveViews.event,
+			}),
 			onDidChangeContainer: onDidChangeContainer.event,
 			getViewContainerLocation: (container: ViewContainer) => locations.get(container.id) ?? ViewContainerLocation.Sidebar,
 		} as unknown as IViewDescriptorService;
+		// A view shows while its container does and it is not collapsed; closing the only one hides the part, as viewsService.ts does.
+		const onDidChangeViewVisibility = disposables.add(new Emitter<void>());
+		const holderOf = (id: string) => viewDescriptorService.getViewContainerByViewId(id)!;
+		const holderLocation = (id: string) => viewDescriptorService.getViewContainerLocation(holderOf(id))!;
+		viewsService = {
+			isViewVisible: (id: string) => active.get(holderLocation(id)) === holderOf(id).id && !collapsed.has(id),
+			openView: async (id: string) => {
+				await paneCompositeService.openPaneComposite(holderOf(id).id, holderLocation(id));
+				collapsed.delete(id);
+				onDidChangeViewVisibility.fire();
+			},
+			closeView: (id: string) => {
+				if (viewsIn(holderOf(id).id).length === 1) {
+					setPartHidden(true, partOf(holderLocation(id)));
+				} else {
+					collapsed.add(id);
+				}
+				onDidChangeViewVisibility.fire();
+			},
+			onDidChangeViewVisibility: onDidChangeViewVisibility.event,
+		} as unknown as IViewsService;
 		statusbarService = {
 			addEntry: (entry: IStatusbarEntry, id: string) => {
 				entries.set(id, entry);
@@ -116,6 +151,7 @@ suite('RemnantsDock', () => {
 			[IWorkbenchLayoutService, layoutService],
 			[IPaneCompositePartService, paneCompositeService],
 			[IViewDescriptorService, viewDescriptorService],
+			[IViewsService, viewsService],
 		]);
 		accessor = { get: (id: unknown) => services.get(id) } as unknown as ServicesAccessor;
 	});
@@ -132,7 +168,7 @@ suite('RemnantsDock', () => {
 	}
 
 	function start(): void {
-		disposables.add(new RemnantsDockContribution(statusbarService, layoutService, paneCompositeService, viewDescriptorService));
+		disposables.add(new RemnantsDockContribution(statusbarService, layoutService, paneCompositeService, viewDescriptorService, viewsService));
 	}
 
 	function click(id: string): Promise<unknown> {
@@ -173,34 +209,81 @@ suite('RemnantsDock', () => {
 		});
 	}
 
-	test('a view dragged out of its container on its own is switched where it went', async () => {
-		const view = { id: 'test.dock.searchView' } as IViewDescriptor;
+	// Registers views to a container for one test, as their contributions do.
+	async function withViews(containerId: string, ids: string[], run: () => Promise<void>): Promise<void> {
+		const views = ids.map(id => ({ id }) as IViewDescriptor);
 		const registry = Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry);
-		const moved = 'workbench.views.service.auxiliarybar.1';
-		registry.registerViews([view], containerFor(SEARCH));
+		registry.registerViews(views, containerFor(containerId));
+		ids.forEach(id => viewHolders.set(id, containerId));
 		try {
-			viewHolders.set(view.id, SEARCH);
-			start();
-			await click(SEARCH);
-			assert.ok(lit('search'));
-
-			registered.get(ViewContainerLocation.Sidebar)!.delete(SEARCH);
-			registered.get(ViewContainerLocation.AuxiliaryBar)!.add(moved);
-			locations.set(moved, ViewContainerLocation.AuxiliaryBar);
-			viewHolders.set(view.id, moved);
-			onDidChangeContainer.fire();
-			assert.ok(!lit('search'), 'the emptied container does not light the switch');
-
-			await click(SEARCH);
-			assert.strictEqual(active.get(ViewContainerLocation.AuxiliaryBar), moved);
-			assert.ok(lit('search'));
-			await click(SEARCH);
-			assert.ok(!visibleParts.has(Parts.AUXILIARYBAR_PART));
-			assert.ok(!lit('search'));
+			await run();
 		} finally {
-			registry.deregisterViews([view], containerFor(SEARCH));
+			registry.deregisterViews(views, containerFor(containerId));
 		}
-	});
+	}
+
+	// A view dragged into the secondary side bar on its own gets a new container there.
+	function dragOut(id: string, from: string): string {
+		const to = 'workbench.views.service.auxiliarybar.1';
+		viewHolders.set(id, to);
+		registered.get(ViewContainerLocation.AuxiliaryBar)!.add(to);
+		locations.set(to, ViewContainerLocation.AuxiliaryBar);
+		if (!viewsIn(from).some(view => !inactiveViews.has(view))) {
+			registered.get(ViewContainerLocation.Sidebar)!.delete(from);
+		}
+		onDidChangeContainer.fire();
+		return to;
+	}
+
+	test('a view dragged out of its container on its own is switched where it went', () => withViews(SEARCH, ['test.dock.search'], async () => {
+		start();
+		await click(SEARCH);
+		assert.ok(lit('search'));
+
+		const holder = dragOut('test.dock.search', SEARCH);
+		assert.ok(!lit('search'), 'the emptied container does not light the switch');
+
+		await click(SEARCH);
+		assert.strictEqual(active.get(ViewContainerLocation.AuxiliaryBar), holder);
+		assert.ok(lit('search'));
+		await click(SEARCH);
+		assert.ok(!visibleParts.has(Parts.AUXILIARYBAR_PART));
+		assert.ok(!lit('search'));
+	}));
+
+	test('a view left behind that is turned off does not keep the switch, and gets it back when turned on', () => withViews(SCM, ['test.dock.changes', 'test.dock.graph'], async () => {
+		inactiveViews.add('test.dock.graph');
+		start();
+		const holder = dragOut('test.dock.changes', SCM);
+		await click(SCM);
+		assert.strictEqual(active.get(ViewContainerLocation.AuxiliaryBar), holder);
+		assert.ok(lit('source-control'));
+
+		inactiveViews.delete('test.dock.graph');
+		registered.get(ViewContainerLocation.Sidebar)!.add(SCM);
+		onDidChangeActiveViews.fire();
+		assert.ok(!lit('source-control'), 'the own container is closed');
+		await click(SCM);
+		assert.strictEqual(active.get(ViewContainerLocation.Sidebar), SCM);
+		assert.ok(lit('source-control'));
+	}));
+
+	test('a view that shares the container of another one is switched alone', () => withViews(SEARCH, ['test.dock.search'], () => withViews(EXPLORER, ['test.dock.files'], async () => {
+		viewHolders.set('test.dock.search', EXPLORER);
+		registered.get(ViewContainerLocation.Sidebar)!.delete(SEARCH);
+		collapsed.add('test.dock.search');
+		start();
+		assert.ok(lit('files'));
+		assert.ok(!lit('search'), 'search is collapsed below the files');
+
+		await click(SEARCH);
+		assert.ok(lit('search'));
+		assert.ok(lit('files'));
+		await click(SEARCH);
+		assert.ok(!lit('search'));
+		assert.ok(visibleParts.has(Parts.SIDEBAR_PART), 'the side bar stays open for the explorer');
+		assert.ok(lit('files'));
+	})));
 
 	test('two moved views take turns in the secondary side bar', async () => {
 		move(SEARCH, ViewContainerLocation.AuxiliaryBar);

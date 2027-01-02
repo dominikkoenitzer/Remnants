@@ -3,12 +3,23 @@
  *  Licensed under the MIT License. See License.txt in the project root for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Registry } from '../../../../platform/registry/common/platform.js';
+import { Extensions as ViewExtensions, IViewDescriptorService, IViewsRegistry, ViewContainer } from '../../../common/views.js';
+
 /**
- * The container a switch acts on: its own while it holds any of its views, otherwise the one its first view went to.
- * `holders` names, for each view registered to the container, the container it is in now.
+ * The view a switch acts on once its own container has nothing left to show: the first of its views that is active elsewhere.
+ * Undefined while the container itself can be opened.
  */
-export function dockTarget(containerId: string, holders: readonly (string | undefined)[]): string {
-	return holders.includes(containerId) ? containerId : holders.find(holder => holder !== undefined) ?? containerId;
+export function movedView(viewDescriptorService: IViewDescriptorService, containerId: string): string | undefined {
+	const isActiveIn = (container: ViewContainer, viewId?: string) => viewDescriptorService.getViewContainerModel(container).activeViewDescriptors.some(view => viewId === undefined || view.id === viewId);
+	const own = viewDescriptorService.getViewContainerById(containerId);
+	if (!own || isActiveIn(own)) {
+		return undefined;
+	}
+	return Registry.as<IViewsRegistry>(ViewExtensions.ViewsRegistry).getViews(own).find(view => {
+		const holder = viewDescriptorService.getViewContainerByViewId(view.id);
+		return holder && holder !== own && isActiveIn(holder, view.id);
+	})?.id;
 }
 
 // The accessible part of the status bar dock switches: the name stays the plain
