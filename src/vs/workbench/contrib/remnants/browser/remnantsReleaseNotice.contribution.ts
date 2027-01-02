@@ -18,7 +18,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { asJson, IRequestService } from '../../../../platform/request/common/request.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
-import { CHECK_FOR_UPDATES_SETTING, DISMISSED_TAG_STORAGE_KEY, getDownloadSite, getLatestReleaseUrl, ILatestRelease, isCheckAllowed, isCheckDue, LAST_CHECK_STORAGE_KEY, parseLatestRelease, shouldNotify, UPDATE_MODE_SETTING } from '../common/remnantsReleaseNotice.js';
+import { CHECK_FOR_UPDATES_SETTING, DISMISSED_TAG_STORAGE_KEY, displayVersion, getDownloadSite, getLatestReleaseUrl, ILatestRelease, isCheckAllowed, isCheckDue, LAST_CHECK_STORAGE_KEY, parseLatestRelease, shouldNotify, UPDATE_MODE_SETTING } from '../common/remnantsReleaseNotice.js';
 
 Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).registerConfiguration({
 	id: 'remnants',
@@ -109,7 +109,7 @@ export class RemnantsReleaseNotice extends Disposable implements IWorkbenchContr
 	private notify(release: ILatestRelease, site: string): void {
 		this.notificationService.prompt(
 			Severity.Info,
-			localize('remnantsReleaseNotice.message', "{0} {1} is available. You are running {2}.", this.productService.nameLong, release.tag, this.productService.version),
+			localize('remnantsReleaseNotice.message', "{0} {1} is available. You are running {2}.", this.productService.nameLong, displayVersion(release.tag), this.productService.version),
 			[{
 				label: localize('remnantsReleaseNotice.open', "Open Download Page"),
 				run: () => {

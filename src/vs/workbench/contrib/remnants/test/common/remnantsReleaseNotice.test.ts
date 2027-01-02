@@ -5,10 +5,21 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { CHECK_INTERVAL, compareVersions, getDownloadSite, getLatestReleaseUrl, isCheckAllowed, isCheckDue, parseLatestRelease, shouldNotify } from '../../common/remnantsReleaseNotice.js';
+import { CHECK_INTERVAL, compareVersions, displayVersion, getDownloadSite, getLatestReleaseUrl, isCheckAllowed, isCheckDue, parseLatestRelease, shouldNotify } from '../../common/remnantsReleaseNotice.js';
 
 suite('remnantsReleaseNotice', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	suite('displayVersion', () => {
+
+		test('drops the leading v, so a tag reads like the running version', () => {
+			assert.deepStrictEqual(['v1.140.0', 'V1.140.0', ' v1.140.0\n', 'v1.140.0-remnants.1'].map(displayVersion), ['1.140.0', '1.140.0', '1.140.0', '1.140.0-remnants.1']);
+		});
+
+		test('leaves a tag that is no version as it is', () => {
+			assert.deepStrictEqual(['1.140.0', 'vnext', ''].map(displayVersion), ['1.140.0', 'vnext', '']);
+		});
+	});
 
 	suite('compareVersions', () => {
 

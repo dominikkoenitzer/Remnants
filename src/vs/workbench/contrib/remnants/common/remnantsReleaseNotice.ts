@@ -71,6 +71,12 @@ interface IParsedVersion {
 
 const VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9a-z-]+(?:\.[0-9a-z-]+)*))?(?:\+[0-9a-z.-]*)?$/i;
 
+/** A release tag written the way the running version is, without the leading `v`. */
+export function displayVersion(tag: string): string {
+	const value = tag.trim();
+	return parseVersion(value) ? value.replace(/^v/i, '') : tag;
+}
+
 function parseVersion(value: string): IParsedVersion | undefined {
 	const match = VERSION_PATTERN.exec(value.trim());
 	if (!match) {
